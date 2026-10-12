@@ -31,36 +31,6 @@ attribute [local simp, local grind]
 
 attribute [local simp] Option.bind
 
-@[simp, grind =]
-theorem toNat_Var {var : Var} :
-    AbsMap.AsNat.toNat var = var.idx := by
-  rfl
-
-@[simp, grind =]
-theorem ofNat_Var {nat : Nat} :
-    AbsMap.AsNat.ofNat nat = Var.ofIdx nat := by
-  rfl
-
-@[simp, grind =]
-theorem toNat_InputIdx {idx : InputIdx} :
-    AbsMap.AsNat.toNat idx = idx.idx := by
-  rfl
-
-@[simp, grind =]
-theorem ofNat_InputIdx {nat : Nat} :
-    AbsMap.AsNat.ofNat nat = InputIdx.ofIdx nat := by
-  rfl
-
-@[simp, grind =]
-theorem toNat_LatchIdx {idx : LatchIdx} :
-    AbsMap.AsNat.toNat idx = idx.idx := by
-  rfl
-
-@[simp, grind =]
-theorem ofNat_LatchIdx {nat : Nat} :
-    AbsMap.AsNat.ofNat nat = LatchIdx.ofIdx nat := by
-  rfl
-
 @[simp, grind norm]
 theorem size_eq :
     aig.size = aig.nodes.size := by

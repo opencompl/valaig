@@ -2,6 +2,7 @@ module
 
 public import Valaig.ForLean.Prelude
 public import Valaig.Data.Pool
+public import Valaig.Data.Mapping
 import Valaig.ForLean.Function
 
 public section
@@ -13,7 +14,7 @@ namespace Valaig.Data
   towards an idealised version.
 -/
 @[ext]
-structure AbsMap (α : Type) (β : Type) [DecidableEq α] where
+structure AbsMap (α β : Type _) [DecidableEq α] where
   raw ::
     valid : α -> Prop
     _decide : α -> Bool
@@ -22,18 +23,7 @@ structure AbsMap (α : Type) (β : Type) [DecidableEq α] where
     size : Nat
 
 namespace AbsMap
-variable {α : Type}
-
-class AsNat (α : Type) where
-  toNat : α -> Nat
-  ofNat : Nat -> α
-  ofNat_toNat : ∀ key, ofNat (toNat key) = key := by grind
-  toNat_ofNat : ∀ n, toNat (ofNat n) = n := by grind
-
-attribute [simp, grind =] AsNat.ofNat_toNat AsNat.toNat_ofNat
-attribute [simp] AsNat.toNat AsNat.ofNat
-
-variable [DecidableEq α] {β : Type} {map : AbsMap α β} {key : α} {value : β}
+variable {α β : Type _} [DecidableEq α] {map : AbsMap α β} {key : α} {value : β}
 
 theorem ext' (a b : AbsMap α β)
     (valid : ∀ key, a.valid key = b.valid key)
@@ -504,60 +494,71 @@ theorem mapVal_move {old new : α} mem notmem:
 
 end mapVal
 
+section ofPool
+variable [bij : Bijection α Nat]
+
 @[always_inline, expose]
-def ofPool (pool : Pool β) (α : Type) [AsNat α] [DecidableEq α] : AbsMap α β :=
+def ofPool (pool : Pool α β) : AbsMap α β :=
   .mk
-    (valid := (AsNat.toNat · ∈ pool))
-    (map := fun key valid => pool[AsNat.toNat key])
+    (valid := (· ∈ pool))
+    (map := fun key valid => pool[key])
     (size := pool.size)
 
-section ofPool
-variable {pool : Pool β} [AsNat α]
+variable {pool : Pool α β}
 
 @[simp, grind =]
 theorem mem_ofPool :
-    key ∈ ofPool pool α ↔ AsNat.toNat key ∈ pool := by
+    key ∈ ofPool pool ↔ key ∈ pool := by
   rfl
 
 @[simp, grind =]
-theorem getElem_ofPool (mem : key ∈ ofPool pool α) :
-    (ofPool pool α)[key]'mem = pool[AsNat.toNat key] := by
+theorem getElem_ofPool (mem : key ∈ ofPool pool) :
+    (ofPool pool)[key]'mem = pool[key] := by
   rfl
 
 @[simp, grind =]
 theorem size_ofPool :
-    (ofPool pool α).size = pool.size := by
+    (ofPool pool).size = pool.size := by
   rfl
 
 @[simp, grind =]
 theorem ofPool_empty :
-    ofPool (@Pool.empty β) α = .empty := by
+    ofPool (.empty : Pool α β) = .empty := by
   unfold ofPool empty
-  apply ext' <;> grind
+  apply ext'
+  <;> simp
 
 @[simp, grind =]
-theorem ofPool_modify {idx : Nat} (f : β -> β) mem :
-    ofPool (pool.modify idx f mem) α = (ofPool pool α).modify (AsNat.ofNat idx) f := by
+theorem ofPool_modify {key : α} (f : β -> β) mem :
+    ofPool (pool.modify key f mem) = (ofPool pool).modify key f := by
   unfold ofPool modify
-  apply ext' <;> grind
+  apply ext'
+  <;> simp
+  <;> grind
 
 @[simp, grind =]
 theorem ofPool_push {val : β} :
-    ofPool (pool.push val) α = (ofPool pool α).push (AsNat.ofNat pool.nextIdx) val := by
+    ofPool (pool.push val) = (ofPool pool).push pool.nextIdx val := by
   unfold ofPool push
-  apply ext' <;> grind
+  apply ext'
+  <;> simp
+  <;> grind
 
 @[simp, grind =]
-theorem ofPool_erase [Inhabited β] {idx : Nat} mem :
-    ofPool (pool.erase idx mem) α = (ofPool pool α).erase (AsNat.ofNat idx) := by
+theorem ofPool_erase [Inhabited β] {key : α} mem :
+    ofPool (pool.erase key mem) = (ofPool pool).erase key := by
   unfold ofPool erase
-  apply ext' <;> grind
+  apply ext'
+  <;> simp
+  <;> grind
 
 @[simp, grind =]
-theorem ofPool_move [Inhabited β] {old new : Nat} mem notmem :
-    ofPool (pool.move old new mem notmem) α = (ofPool pool α).move (AsNat.ofNat old) (AsNat.ofNat new) := by
+theorem ofPool_move [Inhabited β] {old new : α} mem notmem :
+    ofPool (pool.move old new mem notmem) = (ofPool pool).move old new := by
   unfold ofPool move
-  apply ext' <;> grind
+  apply ext'
+  <;> simp
+  <;> grind
 
 end ofPool
 

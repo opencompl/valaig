@@ -82,6 +82,12 @@ namespace InputIdx
 deriving instance DecidableEq, Repr, Inhabited, BEq, ReflBEq, LawfulBEq for InputIdx
 instance : Hashable InputIdx where hash := (hash ·.idx)
 instance : LawfulHashable InputIdx where hash_eq := by simp
+
+@[always_inline]
+instance : Data.Bijection InputIdx Nat where
+  map := idx
+  inv n h := ofIdx n
+
 end InputIdx
 
 /--
@@ -96,6 +102,12 @@ namespace LatchIdx
 deriving instance DecidableEq, Repr, Inhabited, BEq, ReflBEq, LawfulBEq for LatchIdx
 instance : Hashable LatchIdx where hash := (hash ·.idx)
 instance : LawfulHashable LatchIdx where hash_eq := by simp
+
+@[always_inline]
+instance : Data.Bijection LatchIdx Nat where
+  map := idx
+  inv n h := ofIdx n
+
 end LatchIdx
 
 /--
@@ -221,19 +233,14 @@ structure Aig where
   private _nodes : Aig.NodeArray
 
   /-- A mapping from input indices (`InputIdx`) to their definition. -/
-  _inputs : Pool Aig.InputData
+  _inputs : Pool Aig.InputIdx Aig.InputData
 
   /-- A mapping from latch indices (`LatchIdx`) to their definition. -/
-  _latches : Pool Aig.LatchData
+  _latches : Pool Aig.LatchIdx Aig.LatchData
 
 variable {aig : Aig}
 
 namespace Aig
-
-@[always_inline]
-instance : AbsMap.AsNat Var where
-  toNat := Var.idx
-  ofNat := Var.ofIdx
 
 /--
   An abstract representation of the mapping from variables to the corresponding node in the Aig.
@@ -250,11 +257,6 @@ def nodes (aig : Aig) : AbsMap Var Node :=
     (map := fun var valid => NodeData.toNode aig._nodes[var] var)
     (size := aig._nodes.size)
 
-@[always_inline]
-instance : AbsMap.AsNat InputIdx where
-  toNat := InputIdx.idx
-  ofNat := InputIdx.ofIdx
-
 /--
   An abstract representation of the mapping from `InputIdx`s to the corresponding input in the Aig.
   This allows an abstract representation of index validity (`idx ∈ aig.inputs`),
@@ -265,12 +267,7 @@ instance : AbsMap.AsNat InputIdx where
 -/
 @[always_inline]
 def inputs (aig : Aig) : AbsMap InputIdx Input :=
-  AbsMap.ofPool aig._inputs InputIdx |>.mapVal (·.val)
-
-@[always_inline]
-instance : AbsMap.AsNat LatchIdx where
-  toNat := LatchIdx.idx
-  ofNat := LatchIdx.ofIdx
+  AbsMap.ofPool aig._inputs |>.mapVal (·.val)
 
 /--
   An abstract representation of the mapping from `LatchIdx`s to the corresponding latch in the Aig.
@@ -282,7 +279,7 @@ instance : AbsMap.AsNat LatchIdx where
 -/
 @[always_inline]
 def latches (aig : Aig) : AbsMap LatchIdx Latch :=
-  AbsMap.ofPool aig._latches LatchIdx |>.mapVal (·.val)
+  AbsMap.ofPool aig._latches |>.mapVal (·.val)
 
 /--
   A pair of Aigs are monotone (represented with `old ≤ new`) if all references valid in the old Aig
@@ -352,7 +349,7 @@ theorem not_constant_next_var :
 -/
 @[always_inline]
 def newInputIdx (aig : Aig) : InputIdx :=
-  .ofIdx aig._inputs.nextIdx
+  aig._inputs.nextIdx
 
 /--
   The (arbitrary) next latch index not currently allocated in the Aig.
@@ -360,7 +357,7 @@ def newInputIdx (aig : Aig) : InputIdx :=
 -/
 @[always_inline]
 def newLatchIdx (aig : Aig) : LatchIdx :=
-  .ofIdx aig._latches.nextIdx
+  aig._latches.nextIdx
 
 end Aig
 
@@ -447,10 +444,10 @@ def validIn (idx : InputIdx) (aig : Aig) : Prop :=
 /-- NOTE: Do not rely on this function externally! -/
 @[always_inline]
 def instDecidableValidIn.impl (idx : InputIdx) (aig : Aig) : Bool :=
-  idx.idx ∈ aig._inputs
+  idx ∈ aig._inputs
 
 private theorem validIn_def {idx : InputIdx} :
-    idx.validIn aig ↔ idx.idx ∈ aig._inputs := by
+    idx.validIn aig ↔ idx ∈ aig._inputs := by
   simp [validIn, inputs]
 
 @[always_inline]
@@ -486,10 +483,10 @@ def validIn (idx : LatchIdx) (aig : Aig) : Prop :=
 /-- NOTE: Do not rely on this function externally! -/
 @[always_inline]
 def instDecidableValidIn.impl (idx : LatchIdx) (aig : Aig) : Bool :=
-  idx.idx ∈ aig._latches
+  idx ∈ aig._latches
 
 private theorem validIn_def {idx : LatchIdx} :
-    idx.validIn aig ↔ idx.idx ∈ aig._latches := by
+    idx.validIn aig ↔ idx ∈ aig._latches := by
   simp [validIn, latches]
 
 @[always_inline]
@@ -573,11 +570,11 @@ namespace InputIdx
 -/
 @[inline]
 def getVar (idx : InputIdx) (aig : Aig) (valid : idx.validIn aig := by grind) : Var :=
-  aig._inputs[idx.idx].val.var
+  aig._inputs[idx].val.var
 
 @[inline, inherit_doc getVar]
 def getVar? (idx : InputIdx) (aig : Aig) : Option Var :=
-  aig._inputs[idx.idx]?.map (·.val.var)
+  aig._inputs[idx]?.map (·.val.var)
 
 /--
   Lookup the variable (PI) defined by this input in the Aig.
@@ -621,11 +618,11 @@ namespace LatchIdx
 -/
 @[inline]
 def getVar (idx : LatchIdx) (aig : Aig) (valid : idx.validIn aig := by grind) : Var :=
-  aig._latches[idx.idx].val.var
+  aig._latches[idx].val.var
 
 @[inline, inherit_doc getVar]
 def getVar? (idx : LatchIdx) (aig : Aig) : Option Var :=
-  aig._latches[idx.idx]?.map (·.val.var)
+  aig._latches[idx]?.map (·.val.var)
 
 /--
   Lookup the variable (CI) defined by this latch in the Aig.
@@ -661,11 +658,11 @@ def getLit! (idx : LatchIdx) (aig : Aig) : Option Lit :=
 -/
 @[inline]
 def getNext (idx : LatchIdx) (aig : Aig) (valid : idx.validIn aig := by grind) : Lit :=
-  aig._latches[idx.idx].val.next
+  aig._latches[idx].val.next
 
 @[inline, inherit_doc getNext]
 def getNext? (idx : LatchIdx) (aig : Aig) : Option Lit :=
-  aig._latches[idx.idx]?.map (·.val.next)
+  aig._latches[idx]?.map (·.val.next)
 
 /--
   Lookup the next state function defined for this latch in the Aig.
@@ -681,11 +678,11 @@ def getNext! (idx : LatchIdx) (aig : Aig) : Option Lit :=
 -/
 @[inline]
 def getReset (idx : LatchIdx) (aig : Aig) (valid : idx.validIn aig := by grind) : Option Lit :=
-  aig._latches[idx.idx].val.reset
+  aig._latches[idx].val.reset
 
 @[inline, inherit_doc getReset]
 def getReset? (idx : LatchIdx) (aig : Aig) : Option (Option Lit) :=
-  aig._latches[idx.idx]?.map (·.val.reset)
+  aig._latches[idx]?.map (·.val.reset)
 
 /--
   Lookup the optional reset function defined for this latch in the Aig.
@@ -703,7 +700,7 @@ end LatchIdx
 -/
 @[inline]
 def setNext (aig : Aig) (idx : LatchIdx) (next : Lit) (valid : idx.validIn aig := by grind) : Aig :=
-  { aig with _latches := aig._latches.modify idx.idx (⟨{ ·.val with next }, by grind⟩) }
+  { aig with _latches := aig._latches.modify idx (⟨{ ·.val with next }, by grind⟩) }
 
 /--
   Update the next state function for a latch in the Aig.
@@ -720,7 +717,7 @@ def setNext! (aig : Aig) (idx : LatchIdx) (next : Lit) : Option Aig := do
 -/
 @[inline]
 def setReset (aig : Aig) (idx : LatchIdx) (reset : Option Lit) (valid : idx.validIn aig := by grind) : Aig :=
-  { aig with _latches := aig._latches.modify idx.idx (⟨{ ·.val with reset }, by grind⟩) }
+  { aig with _latches := aig._latches.modify idx (⟨{ ·.val with reset }, by grind⟩) }
 
 /--
   Update the reset function for a latch in the Aig.
@@ -853,19 +850,19 @@ private def pushLatch (aig : Aig) (latch : Latch) (h : latch.var ≠ .constant :
 
 @[always_inline]
 private def eraseInput (aig : Aig) (idx : InputIdx) (valid : idx.validIn aig := by grind) : Aig :=
-  { aig with _inputs := aig._inputs.erase idx.idx }
+  { aig with _inputs := aig._inputs.erase idx }
 
 @[always_inline]
 private def eraseLatch (aig : Aig) (idx : LatchIdx) (valid : idx.validIn aig := by grind) : Aig :=
-  { aig with _latches := aig._latches.erase idx.idx }
+  { aig with _latches := aig._latches.erase idx }
 
 @[always_inline]
 private def moveInput (aig : Aig) (old new : InputIdx) (valid : old.validIn aig := by grind) (notvalid : ¬new.validIn aig ∨ new = old := by grind) : Aig :=
-  { aig with _inputs := aig._inputs.move old.idx new.idx }
+  { aig with _inputs := aig._inputs.move old new }
 
 @[always_inline]
 private def moveLatch (aig : Aig) (old new : LatchIdx) (valid : old.validIn aig := by grind) (notvalid : ¬new.validIn aig ∨ new = old := by grind) : Aig :=
-  { aig with _latches := aig._latches.move old.idx new.idx }
+  { aig with _latches := aig._latches.move old new }
 
 attribute [local grind] InputIdx.validIn LatchIdx.validIn newInputIdx newLatchIdx
 
@@ -979,7 +976,7 @@ def changeInputIdx (aig : Aig) (old new : InputIdx)
     (valid : old.validIn aig := by grind)
     (varValid : (old.getVar aig).validIn aig := by grind)
     (unused : ¬new.validIn aig ∨ old = new := by grind) : Aig :=
-  let data := aig._inputs[old.idx]
+  let data := aig._inputs[old]
   let aig := aig.moveInput old new
   let aig := aig.setNode data.val.var (.input new data.val.var) (by grind [InputIdx.getVar, Var.validIn, moveInput, nodes])
   aig
@@ -1057,7 +1054,7 @@ def changeLatchIdx (aig : Aig) (old new : LatchIdx)
     (valid : old.validIn aig := by grind)
     (varValid : (old.getVar aig).validIn aig := by grind)
     (unused : ¬new.validIn aig ∨ old = new := by grind) : Aig :=
-  let data := aig._latches[old.idx]
+  let data := aig._latches[old]
   let aig := aig.moveLatch old new
   let aig := aig.setNode data.val.var (.latch new data.val.var) (by grind [LatchIdx.getVar, Var.validIn, moveLatch, nodes])
   aig
@@ -1241,14 +1238,14 @@ def iterEnd (aig : Aig) : aig.Iter :=
 -/
 @[inline]
 def inputsIter (aig : Aig) :=
-  aig._inputs.iter.map InputIdx.ofIdx
+  aig._inputs.iter
 
 /--
   An iterator over latches in the Aig.
 -/
 @[inline]
 def latchesIter (aig : Aig) :=
-  aig._latches.iter.map LatchIdx.ofIdx
+  aig._latches.iter
 
 /--
   An iterator over leaves in the Aig.
