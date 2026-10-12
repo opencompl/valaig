@@ -53,6 +53,10 @@ instance {p : α -> Prop} : Injection (Subtype p) α where
   map n := n
   inv n h := ⟨n, by grind⟩
 
+instance : Injection α (Option α) where
+  map n := some n
+  inv n h := n.get (by grind)
+
 end Injection
 
 class Bijection (α β : Type _) extends Injection α β where
