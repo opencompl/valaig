@@ -14,7 +14,7 @@ namespace Valaig.Data
 class Nullable (α : Type u) where
   null : α
   isNull : α -> Bool
-  legal : isNull null
+  legal : isNull null := by grind
 
 namespace Nullable
 variable {α : Type u} [inst : Nullable α]
@@ -37,6 +37,5 @@ theorem isSome_eq {a : α} :
 instance : Nullable (Option α) where
   null := none
   isNull := Option.isNone
-  legal := by grind
 
 end Nullable

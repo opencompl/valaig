@@ -1,14 +1,14 @@
 module
 
 public import Valaig.Aig.Core
-import Valaig.Data.DetIter
+import Valaig.Data.Iter.Deterministic
 
 public section
 namespace Valaig.Aig
 variable {aig : Aig}
 
 def checkInputs (aig : Aig) : Bool :=
-  Data.DetIter.wrap aig.inputsIter
+  Data.Iter.Deterministic.wrap aig.inputsIter
     |>.attachWith (·.validIn aig) (by grind)
     |>.all fun idx =>
       -- InputsValid
@@ -22,7 +22,7 @@ theorem InputsValid_checkInputs :
   grind
 
 def checkLatches (aig : Aig) : Bool :=
-  Data.DetIter.wrap aig.latchesIter
+  Data.Iter.Deterministic.wrap aig.latchesIter
     |>.attachWith (·.validIn aig) (by grind)
     |>.all fun idx =>
       let var := idx.val.getVar aig
@@ -76,11 +76,11 @@ theorem checkLatches_eq_true_iff :
   · grind
   · rw [checkLatches, ←Std.Iter.all_toList, List.all_eq, Std.Iter.toList_attachWith,
       LatchesValid, ResetsValid, NextsValid, AcyclicResets]
-    simp only [decide_eq_true_eq, Subtype.forall]
+    simp only [decide_eq_true_eq, Subtype.forall, Bool.and_eq_true]
     grind
 
 def checkNodes (aig : Aig) : Bool :=
-  Data.DetIter.wrap aig.iter
+  Data.Iter.Deterministic.wrap aig.iter
     |>.attachWith (·.validIn aig) (by grind)
     |>.all fun var =>
       match aig[var.val] with

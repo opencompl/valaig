@@ -1,7 +1,7 @@
 module
 
 public import Valaig.External.Aiger.Basic
-import Valaig.Data.DetIter
+import Valaig.Data.Iter.Deterministic
 import Std.Data.Iterators.Combinators.Zip
 import Std.Data.Iterators.Producers.Repeat
 

@@ -6,8 +6,6 @@ import Valaig.ForLean.Iter
 
 public section
 
-open Valaig.Data (AbsMap)
-
 namespace Valaig.Aig
 variable {aig : Aig}
 
@@ -182,7 +180,7 @@ theorem idx_eq_zero_iff_getElem_false {var : Var} valid :
 @[simp, grind =]
 theorem getElem?_eq {var : Var} :
     aig[var]? = if h : var.validIn aig then some aig[var] else none := by
-  grind [getElem?_eq_some_getElem_iff]
+  split <;> grind
 
 theorem mem_nodes_of_getElem?_some {var : Var} {node : Node} (h : aig[var]? = some node) :
     var ∈ aig.nodes := by
@@ -225,7 +223,7 @@ theorem input_getVar?_eq {idx : InputIdx} :
         some (idx.getVar aig h)
       else
         none := by
-  grind
+  split <;> grind
 
 @[simp, grind norm]
 theorem input_getVar!_eq {idx : InputIdx} :
@@ -271,7 +269,7 @@ theorem latch_getVar?_eq {idx : LatchIdx} :
         some (idx.getVar aig h)
       else
         none := by
-  grind
+  split <;> grind
 
 @[simp, grind norm]
 theorem latch_getVar!_eq {idx : LatchIdx} :
@@ -317,7 +315,7 @@ theorem latch_getNext?_eq {idx : LatchIdx} :
         some (idx.getNext aig h)
       else
         none := by
-  grind
+  split <;> grind
 
 @[simp, grind norm]
 theorem latch_getNext!_eq {idx : LatchIdx} :
@@ -340,7 +338,7 @@ theorem latch_getReset?_eq {idx : LatchIdx} :
         some (idx.getReset aig h)
       else
         none := by
-  grind
+  split <;> grind
 
 @[simp, grind norm]
 theorem latch_getReset!_eq {idx : LatchIdx} :
@@ -584,42 +582,5 @@ theorem rewriteAnd!_some {var : Var} {lhs rhs : Lit} {aig' : Aig}
     (ok : aig.rewriteAnd! var lhs rhs = aig') :
     aig' = aig.rewriteAnd var lhs rhs (isAnd := by simp at ok; grind) := by
   simp at ok; grind
-
-section nullable
-variable {offset : Nat}
-
-@[simp]
-theorem null_instNullableVar :
-    (aig.instNullableVar offset).null = aig.nextVar + offset := by
-  rfl
-
-@[simp]
-theorem isNull_instNullableVar_zero (var : Var) :
-    aig.instNullableVar.isNull var = decide (¬var.validIn aig) := by
-  unfold instNullableVar
-  grind
-
-@[simp]
-theorem isNull_instNullableVar (var : Var) :
-    (aig.instNullableVar offset).isNull var = decide (var ≥ aig.nextVar + offset) := by
-  rfl
-
-@[simp]
-theorem null_instNullableLit :
-    (aig.instNullableLit offset).null = aig.nextVar + offset := by
-  rfl
-
-@[simp]
-theorem isNull_instNullableLit_zero (lit : Lit) :
-    aig.instNullableLit.isNull lit = decide (¬lit.validIn aig) := by
-  unfold instNullableLit
-  grind
-
-@[simp]
-theorem isNull_instNullableLit (lit : Lit) :
-    (aig.instNullableLit offset).isNull lit = decide (lit.var ≥ aig.nextVar + offset) := by
-  rfl
-
-end nullable
 
 end Valaig.Aig

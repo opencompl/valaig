@@ -70,7 +70,7 @@ private def walker (old : WFAig) : old.CachingForwardsWalker (WFAig × Std.HashM
       simp only [denoteCV_getElem_nodes_latch this, getNext_eq]
       have : state.fst.latches[idx] = old.latches[idx] := by grind
       rw [denoteC_mono sm.left (lit := state.fst.latches[idx].next)]
-      · rw [Data.AbsMap.getElem_mono (mono_latches_mono sm.left)]
+      · rw [Data.Abstract.ExtMap.getElem_mono (mono_latches_mono sm.left)]
         · apply denoteC_of_assign_eq (wf := by grind)
           grind [assignMap]
         · grind

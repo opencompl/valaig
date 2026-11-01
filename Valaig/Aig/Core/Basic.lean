@@ -3,14 +3,16 @@ module
 public import Valaig.Aig.Core.NodeArray
 public import Valaig.Data.Refs
 public import Valaig.Data.Pool
-public import Valaig.Data.Nullable
-public import Valaig.Data.AbsMap
+public import Valaig.Data.Abstract.ExtMap
+public import Valaig.Data.Class.Mapping
 public import Valaig.ForLean.Panic
 import Valaig.Aig.Core.TwoLevelSimp
 import Valaig.ForLean.Iter
 
 public section
-open Valaig.Data (AbsMap Pool)
+open Valaig.Data (Pool)
+open Valaig.Data.Abstract (ExtMap)
+open Valaig.Data.Class (Bijection)
 
 namespace Valaig.Aig
 
@@ -84,9 +86,9 @@ instance : Hashable InputIdx where hash := (hash ·.idx)
 instance : LawfulHashable InputIdx where hash_eq := by simp
 
 @[always_inline]
-instance : Data.Bijection InputIdx Nat where
+instance : Bijection InputIdx Nat where
   map := idx
-  inv n h := ofIdx n
+  inv := ofIdx
 
 end InputIdx
 
@@ -104,9 +106,9 @@ instance : Hashable LatchIdx where hash := (hash ·.idx)
 instance : LawfulHashable LatchIdx where hash_eq := by simp
 
 @[always_inline]
-instance : Data.Bijection LatchIdx Nat where
+instance : Data.Class.Bijection LatchIdx Nat where
   map := idx
-  inv n h := ofIdx n
+  inv := ofIdx
 
 end LatchIdx
 
@@ -251,7 +253,7 @@ namespace Aig
   and `aig.size`.
 -/
 @[always_inline]
-def nodes (aig : Aig) : AbsMap Var Node :=
+def nodes (aig : Aig) : ExtMap Var Node :=
   .mk
     (valid := (· ∈ aig._nodes))
     (map := fun var valid => NodeData.toNode aig._nodes[var] var)
@@ -266,8 +268,8 @@ def nodes (aig : Aig) : AbsMap Var Node :=
   `idx.getVar aig` and `aig.numInputs`.
 -/
 @[always_inline]
-def inputs (aig : Aig) : AbsMap InputIdx Input :=
-  AbsMap.ofPool aig._inputs |>.mapVal (·.val)
+def inputs (aig : Aig) : ExtMap InputIdx Input :=
+  aig._inputs.extMap |>.mapVal (·.val)
 
 /--
   An abstract representation of the mapping from `LatchIdx`s to the corresponding latch in the Aig.
@@ -278,8 +280,8 @@ def inputs (aig : Aig) : AbsMap InputIdx Input :=
   `idx.getVar aig`/`idx.getNext aig`/`idx.getReset aig` and `aig.numLatches`.
 -/
 @[always_inline]
-def latches (aig : Aig) : AbsMap LatchIdx Latch :=
-  AbsMap.ofPool aig._latches |>.mapVal (·.val)
+def latches (aig : Aig) : ExtMap LatchIdx Latch :=
+  aig._latches.extMap |>.mapVal (·.val)
 
 /--
   A pair of Aigs are monotone (represented with `old ≤ new`) if all references valid in the old Aig
@@ -1253,29 +1255,5 @@ def latchesIter (aig : Aig) :=
 @[inline]
 def leaves (aig : Aig) :=
   aig.inputsIter.map LeafIdx.input |>.append <| aig.latchesIter.map LeafIdx.latch
-
-/--
-  An instance of `Nullable` for variables that uses `aig.nextVar` as the null element, and the
-  inverse of `validIn` as `isNull`.
-
-  Note that this holds a reference to the Aig, so shouldn't be used where the Aig is modified.
--/
-@[inline, implicit_reducible]
-def instNullableVar (aig : Aig) (offset : Nat := 0) : Data.Nullable Var where
-  null := aig.nextVar + offset
-  isNull := (· ≥ aig.nextVar + offset)
-  legal := by simp
-
-/--
-  An instance of `Nullable` for literals that uses `aig.nextVar.toLit` as the null element, and the
-  inverse of `validIn` as `isNull`.
-
-  Note that this holds a reference to the Aig, so shouldn't be used where the Aig is modified.
--/
-@[inline, implicit_reducible]
-def instNullableLit (aig : Aig) (offset : Nat := 0) : Data.Nullable Lit where
-  null := aig.nextVar + offset
-  isNull := (·.var ≥ aig.nextVar + offset)
-  legal := by simp [nextVar, size]
 
 end Valaig.Aig

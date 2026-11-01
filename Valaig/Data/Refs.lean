@@ -3,7 +3,7 @@ module
 public import Valaig.ForLean.Prelude
 public import Std.Sat.AIG.Basic
 import Std.Sat.AIG.Lemmas
-public import Valaig.Data.FiniteOrder
+public import Valaig.Data.Class.FiniteOrder
 
 public section
 namespace Valaig
@@ -91,7 +91,7 @@ instance : Std.LawfulOrderMax Var := by
 instance : Hashable Var where hash := (hash ·.idx)
 instance : LawfulHashable Var where hash_eq := by simp
 
-instance : @Data.FinitePartialOrder Var (· < ·) where
+instance : @Data.Class.FinitePartialOrder Var (· < ·) where
   irrefl := by grind
   trans := by grind
 

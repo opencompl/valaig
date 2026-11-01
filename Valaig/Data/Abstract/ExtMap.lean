@@ -1,61 +1,46 @@
 module
 
 public import Valaig.ForLean.Prelude
-public import Valaig.Data.Pool
-public import Valaig.Data.Mapping
+public import Std.Data.HashMap
 import Valaig.ForLean.Function
 
 public section
-namespace Valaig.Data
+namespace Valaig.Data.Abstract
+
+open Classical
 
 /--
-  AbsMap is an abstraction of a mapping between keys and values (such as a hashmap or array).
-  It is useful for proofs by allowing to abstract away from concrete details of a datastructure
-  towards an idealised version.
+  ExtMap is a noncomputable extensional view of HashMap style datastructures with a validity
+  predicate, map for valid keys and a size. It is useful for proofs by allowing to abstract away
+  from the concrete details of a datastructure.
 -/
-@[ext]
-structure AbsMap (α β : Type _) [DecidableEq α] where
-  raw ::
-    valid : α -> Prop
-    _decide : α -> Bool
-    _decideLegal (key : α) : valid key ↔ _decide key = true
-    map (key : α) (h : valid key) : β
-    size : Nat
+@[ext, local grind ext]
+structure ExtMap (α β : Type _) where
+  valid : α -> Prop
+  map (key : α) (h : valid key) : β
+  size : Nat
 
-namespace AbsMap
-variable {α β : Type _} [DecidableEq α] {map : AbsMap α β} {key : α} {value : β}
+namespace ExtMap
+variable {α β : Type _} {map : ExtMap α β} {key : α} {value : β}
 
-theorem ext' (a b : AbsMap α β)
+@[ext (iff := false), grind ext]
+theorem ext' (a b : ExtMap α β)
     (valid : ∀ key, a.valid key = b.valid key)
     (map : ∀ key h, a.map key h = b.map key (by grind))
     (size : a.size = b.size) :
     a = b := by
-  apply AbsMap.ext
+  apply ExtMap.ext
   · grind
-  · have := a._decideLegal
-    have := b._decideLegal
-    grind
   · apply hfunext
     · grind
     · intros
       apply hfunext
-      · grind
-      · grind
+      <;> grind
   · grind
 
 @[always_inline]
-instance : Membership α (AbsMap α β) where
+instance : Membership α (ExtMap α β) where
   mem map key := map.valid key
-
-@[always_inline]
-instance : Decidable (map.valid key) :=
-  have : map.valid key ↔ map._decide key := by simp [map._decideLegal]
-  decidable_of_iff' _ this
-
-@[always_inline]
-instance : Decidable (key ∈ map) := by
-  simp +instances only [instMembership]
-  infer_instance
 
 @[local grind =_]
 theorem valid_iff :
@@ -63,36 +48,46 @@ theorem valid_iff :
   rfl
 
 @[always_inline]
-instance : GetElem (AbsMap α β) α β (fun map key => key ∈ map) where
-  getElem := AbsMap.map
+instance : GetElem (ExtMap α β) α β (fun map key => key ∈ map) where
+  getElem := ExtMap.map
 
 @[local grind =_]
 theorem map_eq (h : key ∈ map) :
-    map.map key h = map[key]:= by
+    map.map key h = map[key] := by
   rfl
 
-structure Monotone (old new : AbsMap α β) : Prop where
+@[simp, grind =]
+theorem mem_mk {valid map size} :
+    key ∈ (.mk valid map size : ExtMap α β)  ↔ valid key := by
+  rfl
+
+@[simp, grind =]
+theorem getElem_mk {valid map size} h :
+    (.mk valid map size : ExtMap α β)[key]'h = map key h := by
+  rfl
+
+structure Monotone (old new : ExtMap α β) : Prop where
   valid (key : α) : old.valid key → new.valid key
   map (key : α) (h : old.valid key) : old.map key h = new.map key (valid key h)
   sized : old.size ≤ new.size
 
 @[always_inline]
-instance : LE (AbsMap α β) where
+instance : LE (ExtMap α β) where
   le := Monotone
 
 @[simp, grind =]
-theorem mono_iff {old new : AbsMap α β} :
+theorem mono_iff {old new : ExtMap α β} :
     old.Monotone new ↔ old ≤ new := by
   rfl
 
-instance : Std.IsPreorder (AbsMap α β) := by
+instance : Std.IsPreorder (ExtMap α β) := by
   apply Std.IsPreorder.of_le
   <;> constructor
   · intros; constructor <;> simp
   · simp only [←mono_iff]; intros; constructor <;> grind only [Monotone]
 
 section Monotone
-variable {old new : AbsMap α β}
+variable {old new : ExtMap α β}
 
 @[grind .]
 theorem mem_mono (mono : old ≤ new) (h : key ∈ old) :
@@ -112,45 +107,7 @@ theorem size_mono (mono : old ≤ new) :
 
 end Monotone
 
-@[expose]
-def mk (valid : α -> Prop) (map : (key : α) -> valid key -> β) (size : Nat) [DecidablePred valid] : AbsMap α β where
-  valid := valid
-  _decide key := Decidable.decide (valid key)
-  _decideLegal := by grind
-  map := map
-  size := size
-
-section mk
-variable {valid : α -> Prop} {map : (key : α) -> valid key -> β} {size : Nat} [DecidablePred valid]
-
-@[simp, grind =]
-theorem valid_mk :
-    (mk valid map size).valid = valid := by
-  rfl
-
-@[simp, grind =]
-theorem map_mk :
-    (mk valid map size).map = map := by
-  rfl
-
-@[simp, grind =]
-theorem size_mk :
-    (mk valid map size).size = size := by
-  rfl
-
-@[simp, grind =]
-theorem mem_mk :
-    key ∈ (mk valid map size) ↔ valid key := by
-  rfl
-
-@[simp, grind =]
-theorem getElem_mk (mem : key ∈ mk valid map size) :
-    (mk valid map size)[key]'mem = map key mem := by
-  rfl
-
-end mk
-
-def empty : AbsMap α β :=
+def empty : ExtMap α β :=
   .mk
     (valid := fun _ => False)
     (map := by grind)
@@ -161,23 +118,23 @@ attribute [local simp, local grind] empty
 
 @[simp, grind =]
 theorem size_empty :
-    (empty : AbsMap α β).size = 0 := by
+    (empty : ExtMap α β).size = 0 := by
   grind
 
 @[simp, grind .]
 theorem mem_empty :
-    key ∉ (empty : AbsMap α β) := by
+    key ∉ (empty : ExtMap α β) := by
   grind
 
 @[simp, grind .]
-theorem mono_empty (new : AbsMap α β) :
+theorem mono_empty (new : ExtMap α β) :
     empty ≤ new := by
   constructor <;> grind
 
 end empty
 
 set_option linter.unusedVariables false in
-def push (map : AbsMap α β) (key : α) (value : β) (new : key ∉ map := by grind) : AbsMap α β :=
+noncomputable def push (map : ExtMap α β) (key : α) (value : β) (new : key ∉ map := by grind) : ExtMap α β :=
   .mk
     (valid := fun key' => key' ∈ map ∨ key = key')
     (map := fun key _ => if h : key ∈ map then map[key] else value)
@@ -205,7 +162,7 @@ theorem mem_push_self :
 @[simp, grind =]
 theorem mem_push {key' : α} :
     key' ∈ (map.push key value new) ↔
-    key' ∈ map ∨ key' = key := by
+      key' ∈ map ∨ key' = key := by
   grind
 
 @[simp]
@@ -221,7 +178,7 @@ theorem getElem_push_self :
 @[simp, grind =]
 theorem getElem_push {key' : α} (mem : key' ∈ map.push key value new) :
     (map.push key value new)[key'] =
-    if _ : key' = key then value else map[key'] := by
+      if _ : key' = key then value else map[key'] := by
   grind
 
 @[simp, grind! .]
@@ -231,7 +188,7 @@ theorem mono_push :
 
 end push
 
-def insert (map : AbsMap α β) (key : α) (value : β) : AbsMap α β :=
+noncomputable def insert (map : ExtMap α β) (key : α) (value : β) : ExtMap α β :=
   .mk
     (valid := fun key' => key' ∈ map ∨ key' = key)
     (map := fun key' _ => if _ : key' = key then value else map[key'])
@@ -269,7 +226,7 @@ theorem mem_insert_self :
 @[simp, grind =]
 theorem mem_insert {key' : α} :
     key' ∈ (map.insert key value) ↔
-    key' ∈ map ∨ key' = key := by
+      key' ∈ map ∨ key' = key := by
   grind
 
 @[simp]
@@ -285,7 +242,7 @@ theorem getElem_insert_self :
 @[simp, grind =]
 theorem getElem_insert {key' : α} (mem : key' ∈ map.insert key value) :
     (map.insert key value)[key'] =
-    if _ : key' = key then value else map[key'] := by
+      if _ : key' = key then value else map[key'] := by
   grind
 
 @[simp, grind! .]
@@ -297,12 +254,12 @@ theorem mono_insert (unused : key ∉ map) :
 theorem insert_eq_push  (new : key ∉ map) :
     map.insert key value = map.push key value := by
   unfold insert push
-  apply ext' <;> grind
+  grind
 
 end insert
 
 set_option linter.unusedVariables false in
-def set (map : AbsMap α β) (key : α) (value : β) (mem : key ∈ map := by grind) : AbsMap α β :=
+noncomputable def set (map : ExtMap α β) (key : α) (value : β) (mem : key ∈ map := by grind) : ExtMap α β :=
   { map with map key' _ := if key' = key then value else map[key'] }
 
 section set
@@ -327,14 +284,14 @@ theorem getElem_set_self :
 @[simp, grind =]
 theorem getElem_set {key' : α} (mem' : key' ∈ map.set key value mem) :
     (map.set key value mem)[key'] =
-    have h : key' ∈ map := by grind
-    if _ : key' = key then value else map[key']'h := by
+      have h : key' ∈ map := by grind
+      if _ : key' = key then value else map[key']'h := by
   unfold set
   grind
 
 end set
 
-def modify (map : AbsMap α β) (key : α) (f : β -> β) : AbsMap α β :=
+noncomputable def modify (map : ExtMap α β) (key : α) (f : β -> β) : ExtMap α β :=
   { map with map key' _ := if key' = key then f map[key'] else map[key'] }
 
 section modify
@@ -359,14 +316,14 @@ theorem getElem_modify_self (mem : key ∈ map) :
 @[simp, grind =]
 theorem getElem_modify {key' : α} (mem' : key' ∈ map.modify key f) :
     (map.modify key f)[key'] =
-    have h : key' ∈ map := by grind
-    if _ : key' = key then f (map[key']'h) else (map[key']'h) := by
+      have h : key' ∈ map := by grind
+      if _ : key' = key then f (map[key']'h) else (map[key']'h) := by
   unfold modify
   grind
 
 end modify
 
-def erase (map : AbsMap α β) (key : α) : AbsMap α β :=
+noncomputable def erase (map : ExtMap α β) (key : α) : ExtMap α β :=
   .mk
     (valid := fun key' => key ≠ key' ∧ map.valid key')
     (map := fun key' _ => map[key'])
@@ -396,7 +353,8 @@ theorem getElem_erase {key' : α} (mem' : key' ∈ map.erase key) :
 end erase
 
 set_option linter.unusedVariables false in
-def move (map : AbsMap α β) (old new : α) (mem : old ∈ map := by grind) (notmem : new ∉ map ∨ new = old := by grind) : AbsMap α β :=
+noncomputable def move (map : ExtMap α β) (old new : α)
+    (mem : old ∈ map := by grind) (notmem : new ∉ map ∨ new = old := by grind) : ExtMap α β :=
   .mk
     (valid := fun key => (map.valid key ∧ key ≠ old) ∨ key = new)
     (map := fun key valid => if _ : key = new then map[old] else map[key])
@@ -413,23 +371,22 @@ theorem size_move :
 
 @[simp, grind =]
 theorem mem_move {key : α} :
-    key ∈ map.move old new mem notmem ↔
-    (key ∈ map ∧ key ≠ old) ∨ key = new := by
+    key ∈ map.move old new mem notmem ↔ (key ∈ map ∧ key ≠ old) ∨ key = new := by
   grind
 
 @[simp, grind =]
 theorem getElem_move {key : α} (mem' : key ∈ map.move old new mem notmem) :
     (map.move old new mem notmem)[key]'mem' =
-    if _ : key = new then
-      map[old]'mem
-    else
-      have h : key ∈ map := by grind
-      map[key]'h := by
+      if _ : key = new then
+        map[old]'mem
+      else
+        have h : key ∈ map := by grind
+        map[key]'h := by
   grind
 
 end move
 
-def mapVal {γ : Type} (map : AbsMap α β) (f : β -> γ) : AbsMap α γ :=
+def mapVal {γ : Type} (map : ExtMap α β) (f : β -> γ) : ExtMap α γ :=
   .mk
     (valid := map.valid)
     (map := fun key valid => f map[key])
@@ -452,118 +409,49 @@ theorem mem_mapVal :
 @[simp, grind =]
 theorem getElem_mapVal (mem : key ∈ map.mapVal f) :
     (map.mapVal f)[key] =
-    have h : key ∈ map := by grind
-    f map[key] := by
+      have h : key ∈ map := by grind
+      f map[key] := by
   grind
 
 @[simp, grind =]
 theorem mapVal_empty :
-    (empty : AbsMap α β).mapVal f = (empty : AbsMap α γ) := by
-  unfold mapVal empty
-  apply ext' <;> grind
+    (empty : ExtMap α β).mapVal f = (empty : ExtMap α γ) := by
+  apply ext'
+  <;> grind [empty]
 
 @[simp, grind =]
 theorem mapVal_push (new : key ∉ map) :
     (map.push key value).mapVal f = (map.mapVal f).push key (f value) := by
-  unfold mapVal push
-  apply ext' <;> grind
+  unfold push
+  grind
 
 @[simp, grind =]
 theorem mapVal_insert :
     (map.insert key value).mapVal f = (map.mapVal f).insert key (f value) := by
   unfold mapVal insert
-  apply ext' <;> grind
+  grind
 
 @[simp, grind =]
 theorem mapVal_set (mem : key ∈ map) :
     (map.set key value).mapVal f = (map.mapVal f).set key (f value) := by
-  unfold mapVal set
-  apply ext' <;> grind
+  grind [set]
 
 @[simp, grind =]
 theorem mapVal_erase :
     (map.erase key).mapVal f = (map.mapVal f).erase key := by
-  unfold mapVal erase
+  unfold erase
   apply ext' <;> grind
 
 @[simp, grind =]
 theorem mapVal_move {old new : α} mem notmem:
     (map.move old new mem notmem).mapVal f = (map.mapVal f).move old new := by
-  unfold mapVal move
+  unfold move
   apply ext' <;> grind
 
 end mapVal
 
-section ofPool
-variable [bij : Bijection α Nat]
-
-@[always_inline, expose]
-def ofPool (pool : Pool α β) : AbsMap α β :=
-  .mk
-    (valid := (· ∈ pool))
-    (map := fun key valid => pool[key])
-    (size := pool.size)
-
-variable {pool : Pool α β}
-
-@[simp, grind =]
-theorem mem_ofPool :
-    key ∈ ofPool pool ↔ key ∈ pool := by
-  rfl
-
-@[simp, grind =]
-theorem getElem_ofPool (mem : key ∈ ofPool pool) :
-    (ofPool pool)[key]'mem = pool[key] := by
-  rfl
-
-@[simp, grind =]
-theorem size_ofPool :
-    (ofPool pool).size = pool.size := by
-  rfl
-
-@[simp, grind =]
-theorem ofPool_empty :
-    ofPool (.empty : Pool α β) = .empty := by
-  unfold ofPool empty
-  apply ext'
-  <;> simp
-
-@[simp, grind =]
-theorem ofPool_modify {key : α} (f : β -> β) mem :
-    ofPool (pool.modify key f mem) = (ofPool pool).modify key f := by
-  unfold ofPool modify
-  apply ext'
-  <;> simp
-  <;> grind
-
-@[simp, grind =]
-theorem ofPool_push {val : β} :
-    ofPool (pool.push val) = (ofPool pool).push pool.nextIdx val := by
-  unfold ofPool push
-  apply ext'
-  <;> simp
-  <;> grind
-
-@[simp, grind =]
-theorem ofPool_erase [Inhabited β] {key : α} mem :
-    ofPool (pool.erase key mem) = (ofPool pool).erase key := by
-  unfold ofPool erase
-  apply ext'
-  <;> simp
-  <;> grind
-
-@[simp, grind =]
-theorem ofPool_move [Inhabited β] {old new : α} mem notmem :
-    ofPool (pool.move old new mem notmem) = (ofPool pool).move old new := by
-  unfold ofPool move
-  apply ext'
-  <;> simp
-  <;> grind
-
-end ofPool
-
 @[always_inline, expose, specialize map]
-def ofHashMap [BEq α] [Hashable α] (map : Std.HashMap α β) : AbsMap α β :=
+def ofHashMap [BEq α] [Hashable α] (map : Std.HashMap α β) : ExtMap α β :=
   .mk
     (valid := (· ∈ map))
     (map := fun key valid => map[key])
@@ -603,4 +491,5 @@ end ofHashMap
 
 attribute [simp, grind =] valid_iff map_eq
 
-end AbsMap
+end ExtMap
+end Valaig.Data.Abstract

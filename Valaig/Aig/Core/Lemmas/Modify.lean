@@ -6,7 +6,7 @@ import all Valaig.Aig.Core.Basic
 import Valaig.Aig.Core.Lemmas.Monotone
 
 namespace Valaig.Aig
-open Data (AbsMap)
+open Data.Abstract (ExtMap)
 variable {aig : Aig}
 
 attribute [local grind] nodes inputs latches
@@ -21,7 +21,7 @@ attribute [local simp, local grind] pushNode NodeData.toNode newInputIdx newLatc
 @[simp, grind =]
 theorem nodes_pushNode :
     (aig.pushNode node).nodes = aig.nodes.push aig.nextVar (node.toNode aig.nextVar) := by
-  apply AbsMap.ext' <;> grind
+  apply ExtMap.ext' <;> grind
 
 @[simp, grind =]
 theorem inputs_pushNode :
@@ -60,7 +60,7 @@ attribute [local simp, local grind] setNode NodeData.toNode newInputIdx newLatch
 @[simp, grind =]
 theorem nodes_setNode :
     (aig.setNode var node valid).nodes = aig.nodes.set var (node.toNode var) := by
-  apply AbsMap.ext' <;> grind
+  apply ExtMap.ext' <;> grind
 
 @[simp, grind =]
 theorem inputs_setNode :
@@ -304,7 +304,7 @@ theorem inputs_setNext :
 @[simp, grind =]
 theorem latches_setNext :
     (aig.setNext idx next valid).latches = aig.latches.modify idx ({ · with next }) := by
-  apply AbsMap.ext' <;> grind
+  apply ExtMap.ext' <;> grind
 
 @[grind .]
 theorem mono_setNext {other : Aig} (mono : other ≤ aig) (h : idx ∉ other.latches) :
@@ -339,7 +339,7 @@ theorem inputs_setReset :
 @[simp, grind =]
 theorem latches_setReset :
     (aig.setReset idx reset valid).latches = aig.latches.modify idx ({· with reset }) := by
-  apply AbsMap.ext' <;> grind
+  apply ExtMap.ext' <;> grind
 
 @[grind .]
 theorem mono_setReset {other : Aig} (mono : other ≤ aig) (h : idx ∉ other.latches) :

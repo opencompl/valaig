@@ -3,8 +3,13 @@ module
 import Valaig.ForLean.List
 
 public section
-namespace Valaig.Data
+namespace Valaig.Data.Class
 
+/--
+  A finite partial order is a partial order such that the number of values less than any
+  finite value is finite. This is shown by providing a function to enumerate the set of values
+  less than any given value
+-/
 class FinitePartialOrder {α : Type u} (lt : α -> α -> Prop) where
   -- The relation is a partial order
   irrefl a : ¬lt a a
@@ -22,8 +27,9 @@ namespace FinitePartialOrder
 
 variable {α : Type u} {lt : α -> α -> Prop}
 
+set_option linter.unusedVariables false in
 @[expose, implicit_reducible, simp, grind]
-def le (_fin : FinitePartialOrder lt) : α -> α -> Prop :=
+def le (fin : FinitePartialOrder lt) : α -> α -> Prop :=
   fun a b => a = b ∨ lt a b
 
 @[expose, implicit_reducible, simp, grind]
@@ -103,4 +109,4 @@ instance {α : Type _} {rel : α -> α -> Prop} {p : α -> Prop} [DecidablePred 
   nodup := by grind
   mem_list := by grind
 
-end Valaig.Data
+end Valaig.Data.Class

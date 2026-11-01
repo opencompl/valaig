@@ -3,7 +3,7 @@ module
 public import Valaig.Aig.Core
 public import Valaig.Aig.Fanin
 public import Valaig.Data.VarCache
-public import Valaig.Data.Nullable
+public import Valaig.Data.Class.Nullable
 import Valaig.ForLean.Array
 import Valaig.ForLean.Function
 

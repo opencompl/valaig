@@ -1,11 +1,12 @@
 module
 
 public import Std.Data.HashMap
-public import Valaig.Data.FiniteOrder
-public import Valaig.Data.Nullable
+public import Valaig.Data.Class.FiniteOrder
+public import Valaig.Data.Class.Nullable
+public import Valaig.Data.Class.Map
 public import Valaig.ForLean.Prod
 public import Valaig.Data.Refs
-public import Valaig.Data.AbsMap
+public import Valaig.Data.Abstract.ExtMap
 import Valaig.ForLean.Array
 
 public section
@@ -274,7 +275,7 @@ end Action
 -/
 structure VisitorInfo (α : Type) (β : Type := Unit) (μ : Type := Unit) where
   lt : α -> α -> Prop
-  fin : FinitePartialOrder lt := by infer_instance
+  fin : Class.FinitePartialOrder lt := by infer_instance
 
   keyInv : α -> Prop := fun _ => True
   stateInv : μ -> Prop := fun _ => True
@@ -285,9 +286,6 @@ namespace VisitorInfo
 @[simp, grind unfold]
 abbrev valInv' (info : VisitorInfo α β μ) : ValInv info.keyInv info.stateInv β :=
   fun {s} => info.valInv s
-
-abbrev attachNullable (info : VisitorInfo α β μ) (null : Nullable β) : VisitorInfo α { b : β // null.isSome b } μ :=
-  { info with valInv s hsi a hki b := info.valInv s hsi a hki b }
 
 end VisitorInfo
 
@@ -347,80 +345,54 @@ class WFVisitor (visitor : Visitor info) where
   The walker class defines a generic incremental memoizer walker that runs a `Visitor` at a given
   node.
 -/
-class Walker [DecidableEq α] (visitor : outParam (Visitor info)) (σ : Type) where
+class Walker (visitor : outParam (Visitor info)) (σ : Type) where
   new : (s : μ) -> (h : info.stateInv s := by grind) -> σ
   state : σ -> μ
   visit : σ -> (k : α) -> (hki : info.keyInv k := by grind) -> (σ × β)
-  map : σ -> AbsMap α β
 
-class WFWalker [DecidableEq α] (visitor : outParam (Visitor info)) (σ : Type) extends Walker visitor σ where
+open Class.Map in
+class WFWalker (visitor : outParam (Visitor info)) (σ : Type) [Class.Map α β σ] [Ext σ]
+    extends Walker visitor σ where
   stateInv s : info.stateInv (state s)
   valInv s k hki : info.valInv' (stateInv (visit s k hki).fst) k hki (visit s k hki).snd
 
-  visitValid s k hki : (map (visit s k hki).fst).valid k
-  visitValue s k hki : (visit s k hki).snd = (map (visit s k hki).fst).map k (visitValid s k hki)
-  visitMono s k hki : map s ≤ map (visit s k hki).fst
+  visitValid s k hki : (Ext.ext (visit s k hki).fst).valid k
+  visitValue s k hki : (visit s k hki).snd = (Ext.ext (visit s k hki).fst).map k (visitValid s k hki)
+  visitMono s k hki : Ext.ext s ≤ Ext.ext (visit s k hki).fst
 
 attribute [grind! .] WFWalker.stateInv WFWalker.valInv WFWalker.visitMono
 attribute [simp, grind .] WFWalker.visitValid
 attribute [simp, grind =] WFWalker.visitValue
 
-class Cache (α β : outParam Type) (σ : Type) [DecidableEq α] where
-  map : σ -> AbsMap α β
-  empty : σ
-  get? : σ -> α -> Option β
-  insert : σ -> α -> β -> σ
-
-  map_empty : map empty = .empty
-  get?_eq s k : get? s k = (map s)[k]?
-  map_insert s k v : map (insert s k v) = (map s).insert k v
-
-attribute [simp, grind =] Cache.map_empty Cache.get?_eq Cache.map_insert
-
-@[always_inline, specialize α β]
-instance [BEq α] [Hashable α] [EquivBEq α] [LawfulHashable α] [LawfulBEq α] [DecidableEq α] :
-    Cache α β (Std.HashMap α β) where
-  map := .ofHashMap
-  empty := .emptyWithCapacity
-  get? := (·[·]?)
-  insert := (·.insert · ·)
-
-  map_empty := by grind
-  get?_eq := by grind
-  map_insert := by grind
-
-variable [DecidableEq α]
-
-structure DFSWalker (visitor : Visitor info) (cache : Type) [Cache α β cache] where
+open Class.Map in
+structure DFSWalker (visitor : Visitor info) (cache : Type) {valid : cache -> α -> Prop}
+    [Cache α β cache valid] [Ext cache] where
   cache : cache
   usr : μ
   hsi : info.stateInv usr
-  hvi : ∀ k hki (h : k ∈ Cache.map cache), info.valInv' hsi k hki (Cache.map cache)[k]
+  hvi : ∀ k hki (h : k ∈ ext cache), info.valInv' hsi k hki (Ext.ext cache)[k]
 
 namespace DFSWalker
-variable {visitor : Visitor info} {cache : Type} [Cache α β cache]
-variable [wf : WFVisitor visitor] {walker : DFSWalker visitor cache}
-
-@[always_inline, specialize cache, simp, grind unfold]
-abbrev map (s : DFSWalker visitor cache) : AbsMap α β :=
-  Cache.map s.cache
+open Class.Map
+variable {visitor : Visitor info} {cache : Type} {valid : cache -> α -> Prop}
+variable [Cache α β cache valid]
 
 /--
   A restricted view of the state for lookups.
 -/
-structure LookupState (cache : Type) [Cache α β cache] where
+structure LookupState (cache : Type) {valid : cache -> α -> Prop} [Cache α β cache valid] where
   cache : cache
   stack : Array α
 
 namespace LookupState
 
 @[always_inline, specialize cache α β]
-abbrev query (cache : Type) [Cache α β cache] ki lt (root : α) : Query (LookupState cache) β ki lt root :=
+abbrev query (cache : Type) ki lt (root : α) {valid} [Cache α β cache valid] : Query (LookupState cache) β ki lt root :=
   fun s idx _ _ =>
-    Cache.get? s.cache idx
+    s.cache[idx]?
 
 @[always_inline, specialize cache α β]
-abbrev enqueue (cache : Type) [Cache α β cache] ki lt root : Enqueue (query cache ki lt root) :=
+abbrev enqueue (cache : Type) ki lt root {valid} [Cache α β cache valid] : Enqueue (query cache ki lt root) :=
   fun s key _ _ _ =>
     ⟨{ s with stack := s.stack.push key }, by grind⟩
 
@@ -448,9 +420,10 @@ theorem mem_stack_reach {s s'} {n : α} (h : (enqueue cache ki lt root).reach s 
   apply Enqueue.reach.rel h
   <;> grind
 
+open Classical in
 @[simp]
-theorem countP_cache_reach {s s'} (h : (enqueue cache ki lt root).reach s s') :
-    s'.stack.countP (· ∈ Cache.map s'.cache) = s.stack.countP (· ∈ Cache.map s.cache) := by
+theorem countP_cache_reach {s s'} (h : (enqueue cache ki lt root).reach s s') [LawfulCache α β cache valid] :
+    s'.stack.countP (· ∈ Ext.ext s'.cache) = s.stack.countP (· ∈ Ext.ext s.cache) := by
   apply Enqueue.reach.rel h
   · grind [Array.countP_push]
   · grind only
@@ -464,13 +437,26 @@ theorem back?_getD_lt_reach {s s'} {root' : α} (h : (enqueue cache ki lt root).
 
 end LookupState
 
-structure State (visitor : Visitor info) (cache' : Type) (root : α) [Cache α β cache']
-    extends DFSWalker visitor cache' where
+structure State (visitor : Visitor info) (cache' : Type) {valid} (root : α)
+    [Cache α β cache' valid] [Ext cache'] extends DFSWalker visitor cache' where
   stack : Array α
   stackInv : ∀ x ∈ stack, info.keyInv x
   stackOrdered : ∀ x ∈ stack, info.fin.le x root
 
+instance [Ext cache] : Class.Map α β (DFSWalker visitor cache) where
+
+@[always_inline, specialize cache]
+instance [Ext cache] : Ext (DFSWalker visitor cache) where
+  ext s := s.cache
+
+@[local simp, local grind =]
+theorem ext_eq [Ext cache] (s : DFSWalker visitor cache) :
+    Ext.ext s = Ext.ext s.cache := by
+  rfl
+
 namespace State
+variable [lawful : LawfulCache α β cache valid]
+variable [wf : WFVisitor visitor] {walker : DFSWalker visitor cache}
 variable {s : State visitor cache root}
 
 def new (walker : DFSWalker visitor cache) (root : α) (hroot : info.keyInv root := by grind) :
@@ -481,16 +467,17 @@ def new (walker : DFSWalker visitor cache) (root : α) (hroot : info.keyInv root
     stackOrdered := by simp
   }
 
-abbrev Visit (info : VisitorInfo α β μ) (cache : Type) [Cache α β cache] :=
+abbrev Visit (info : VisitorInfo α β μ) (cache : Type) {valid} [Cache α β cache valid] :=
   (state : μ) -> (root : α) -> (hroot : info.keyInv root) -> (hsi : info.stateInv state) ->
     ActionM hsi info.valInv' (LookupState.enqueue cache info.keyInv info.lt root) (μ × β)
 
-def measure (s : State visitor cache root) : Nat × Nat × Nat :=
+open Classical in
+noncomputable def measure (s : State visitor cache root) : Nat × Nat × Nat :=
   (
     -- The number of values lt the root that are not in the cache yet decreases
-    (info.fin.le_list root).countP (· ∉ s.map),
+    (info.fin.le_list root).countP (· ∉ Ext.ext s.cache),
     -- The number of values in the stack that are already in the cache decreases
-    s.stack.countP (· ∈ s.map),
+    s.stack.countP (· ∈ Ext.ext s.cache),
     -- The back index of the stack decreases
     info.fin.measure (s.stack.back?.getD root)
   )
@@ -519,7 +506,7 @@ def visit (s : State visitor cache root) (n : α) (visit : Visit info cache)
     }
   | .pure (usr, val) _ =>
     { s with
-      cache := Cache.insert res.state.cache n val
+      cache := Class.Map.Insert.insert res.state.cache n val
       stack := res.state.stack.pop
       usr := usr
       hvi k := by
@@ -536,7 +523,7 @@ def visit (s : State visitor cache root) (n : α) (visit : Visit info cache)
     }
 
 @[simp, grind .]
-theorem measure_visit {n : α} {visit h hvisit} {hmem : n ∉ s.map} :
+theorem measure_visit {n : α} {visit h hvisit} {hmem : n ∉ Ext.ext s.cache} :
     Prod.Lex (· < ·) (Prod.Lex (· < ·) (· < ·)) (s.visit n visit h hvisit).measure s.measure := by
   have : info.fin.le n root := by grind [s.stackOrdered]
   fun_cases visit
@@ -544,38 +531,39 @@ theorem measure_visit {n : α} {visit h hvisit} {hmem : n ∉ s.map} :
     apply Prod.Lex.right'
     · grind
     · apply Prod.Lex.right'
-      · simp [LookupState.countP_cache_reach hreach]
+      · grind [LookupState.countP_cache_reach hreach]
       · apply info.fin.measure_lt
         grind
   next heq _ =>
     apply Prod.Lex.left
-    simp only [heq, FinitePartialOrder.le_list]
-    simp only [map, Cache.map_insert, AbsMap.mem_insert, not_or, Bool.decide_and, and_comm]
+    classical
+    simp only [heq, Class.FinitePartialOrder.le_list]
+    simp only [LawfulInsert.ext_insert, Abstract.ExtMap.mem_insert, Bool.decide_and, not_or, and_comm]
     simp only [List.countP_eq_length_filter, ← List.filter_filter,List.length_filter_lt_length_iff_exists]
     grind
 
 @[simp, grind .]
-theorem mem_cache_visit_of_mem_cache {n x : α} {visit h hvisit} (mem : x ∈ s.map) :
-    x ∈ Cache.map (s.visit n visit h hvisit).cache := by
+theorem mem_cache_visit_of_mem_cache {n x : α} {visit h hvisit} (mem : x ∈ Ext.ext s.cache) :
+    x ∈ Ext.ext (s.visit n visit h hvisit).cache := by
   fun_cases visit <;> grind
 
 @[simp, grind .]
 theorem mem_cache_visit_of_mem_stack {n x : α} {visit h hvisit} (mem : x ∈ s.stack) :
-    x ∈ (s.visit n visit h hvisit).stack ∨ x ∈ (s.visit n visit h hvisit).map := by
+    x ∈ (s.visit n visit h hvisit).stack ∨ x ∈ Ext.ext (s.visit n visit h hvisit).cache := by
   fun_cases visit
   · grind
   · grind [Array.mem_iff_getElem]
 
 @[grind .]
-theorem map_mono_visit {n : α} (hmem : n ∉ s.map) {visit h hvisit} :
-    s.map ≤ (s.visit n visit h hvisit).map := by
+theorem ext_mono_visit {n : α} (hmem : n ∉ Ext.ext s.cache) {visit h hvisit} :
+    Ext.ext s.cache  ≤ (s.visit n visit h hvisit).cache := by
   fun_cases visit <;> grind
 
 @[always_inline, specialize visitor cache visit]
 def step (s : State visitor cache root) (n : α) (visit : Visit info cache)
     (h : s.stack.back? = n := by grind) (hvisit : visit = (visitor · · (hroot := ·) (hsi := ·)) := by grind) :
     State visitor cache root :=
-  match _ : Cache.get? s.cache n with
+  match _ : s.cache[n]? with
   | some _ =>
     { s with
       stack := s.stack.pop,
@@ -598,20 +586,20 @@ theorem measure_step {n : α} {visit h hvisit} :
   · grind
 
 @[simp, grind .]
-theorem mem_cache_step_of_mem_cache {n x : α} {visit h hvisit} (mem : x ∈ s.map) :
-    x ∈ (s.step n visit h hvisit).map := by
+theorem mem_cache_step_of_mem_cache {n x : α} {visit h hvisit} (mem : x ∈ Ext.ext s.cache) :
+    x ∈ Ext.ext (s.step n visit h hvisit).cache := by
   fun_cases step <;> grind
 
 @[simp, grind .]
 theorem mem_cache_step_of_mem_stack {n x : α} {visit h hvisit} (mem : x ∈ s.stack) :
-    x ∈ (s.step n visit h hvisit).stack ∨ x ∈ (s.step n visit h hvisit).map := by
+    x ∈ (s.step n visit h hvisit).stack ∨ x ∈ Ext.ext (s.step n visit h hvisit).cache := by
   fun_cases step
   · grind [Array.mem_iff_getElem]
   · grind
 
 @[grind .]
 theorem map_mono_step {n : α} {visit h hvisit} :
-    s.map ≤ (s.step n visit h hvisit).map := by
+    Ext.ext s.cache ≤ (s.step n visit h hvisit).cache := by
   fun_cases step <;> grind
 
 @[always_inline, specialize visitor cache]
@@ -700,42 +688,44 @@ private theorem walk_eq_walkSlow :
   <;> grind
 
 @[simp, grind .]
-theorem mem_cache_walkSlow_of_mem_cache {n : α} (mem : n ∈ s.map) :
-    n ∈ s.walkSlow.map := by
+theorem mem_cache_walkSlow_of_mem_cache {n : α} (mem : n ∈ Ext.ext s.cache) :
+    n ∈ Ext.ext s.walkSlow.cache := by
   fun_induction walkSlow <;> grind
 
 @[simp, grind .]
 theorem mem_cache_walkSlow_of_mem_stack {n : α} (mem : n ∈ s.stack) :
-    n ∈ s.walkSlow.map := by
+    n ∈ Ext.ext s.walkSlow.cache := by
   fun_induction walkSlow <;> grind
 
 @[grind .]
-theorem map_mono_walkSlow (s : State visitor cache root) :
-    s.map ≤ s.walkSlow.map := by
+theorem ext_mono_walkSlow (s : State visitor cache root) :
+    Ext.ext s.cache ≤ s.walkSlow.cache := by
   fun_induction walkSlow
   · grind
   next s _ _ s' ih =>
-    suffices s.map ≤ s'.map by grind
+    suffices Ext.ext s.cache ≤ s'.cache by grind
     grind
 
 end State
 
+variable [LawfulCache α β cache valid]
+variable [wf : WFVisitor visitor] {walker : DFSWalker visitor cache}
+
 @[always_inline, specialize visitor cache]
 def visit (s : DFSWalker visitor cache) (root : α) (hroot : info.keyInv root := by grind) :
     DFSWalker visitor cache × β :=
-  match Cache.get? s.cache root with
+  match s.cache[root]? with
   | some v => (s, v)
   | none =>
     let s := State.new s root hroot |>.walk
     let walker := s.toDFSWalker
-    ⟨walker, Cache.get? walker.cache root |>.get <| by grind [State.new]⟩
+    ⟨walker, walker.cache[root]?.get <| by simp [LawfulGetElem.valid_iff, walker, s, State.new]⟩
 
 @[always_inline, specialize visitor cache]
 instance instWalker : WFWalker visitor (DFSWalker visitor cache) where
-  new usr hsi := { cache := Cache.empty, usr, hsi, hvi := by grind }
+  new usr hsi := { cache := Empty.empty, usr, hsi, hvi := by simp }
   state := (·.usr)
   visit s k hki := visit s k hki
-  map s := s.map
 
   stateInv s := s.hsi
   valInv s k := by have := @DFSWalker.hvi; grind [visit]
@@ -746,54 +736,22 @@ instance instWalker : WFWalker visitor (DFSWalker visitor cache) where
     intro s k hki
     fun_cases visit
     · grind
-    · suffices s.map ≤ (State.new s k hki).map by grind [State.map_mono_walkSlow (State.new s k hki)]
+    · suffices s ≤ Ext.ext (State.new s k hki).cache by grind [State.ext_mono_walkSlow (State.new s k hki)]
       grind [State.new]
 
 end DFSWalker
 
 set_option warn.classDefReducibility false in
 @[always_inline, specialize visitor cache]
-def dfsWalker (visitor : Visitor info) [WFVisitor visitor] (cache : Type) [Cache α β cache] :
+def dfsWalker (visitor : Visitor info) [WFVisitor visitor] (cache : Type) {valid}
+      [Class.Map.Cache α β cache valid] [Class.Map.LawfulCache α β cache valid] :
     WFWalker visitor (DFSWalker visitor cache) :=
   DFSWalker.instWalker
 
 set_option warn.classDefReducibility false in
 @[always_inline, specialize visitor]
-def dfsHashWalker [Hashable α] (visitor : Visitor info) [WFVisitor visitor] :
+def dfsHashWalker [BEq α] [LawfulBEq α] [Hashable α] (visitor : Visitor info) [WFVisitor visitor] :
     WFWalker visitor (DFSWalker visitor (Std.HashMap α β)) :=
   DFSWalker.instWalker
-
-@[always_inline, specialize visitor]
-def attachNullable (visitor : Visitor info) [wf : WFVisitor visitor] [null : Nullable β]
-    (h : ∀ s hsi a hki b, info.valInv s hsi a hki b → null.isSome b := by grind) :
-    Visitor (info.attachNullable null) :=
-  fun {σ} state root {hroot hsi query enq} walker hvi =>
-    let query' := query.unattach
-    let enq' : Enqueue query' := enq.unattach
-
-    have hvi' := by
-      simp [Query.respects] at hvi ⊢
-      grind [Option.unattach_eq_some_iff]
-
-    let res := @visitor σ state root hroot hsi query' enq' walker hvi'
-
-    match _ : res.action with
-    | .pure ⟨usr, val⟩ heq =>
-      have hsi' : info.stateInv usr := by
-        have := @wf.stateInv σ state root hroot hsi query' enq' walker hvi'
-        grind [ActionState.value?]
-
-      have hvi' : info.valInv usr hsi' root hroot val := by
-        have := @wf.valInv σ state root hroot hsi query' enq' walker hvi'
-        grind [ActionState.value?]
-
-      { res with action := .pure ⟨usr, ⟨val, (by grind)⟩⟩ heq, hvi := by grind }
-    | .enqueued usr' heq h =>
-      { res with
-        action := .enqueued usr' heq,
-        hvi := by
-          simp [Query.respects, Enqueue.query_of_reach (Enqueue.reach_of_reach_unattach h)]
-          grind
-      }
 
 end Valaig.Data.Memo

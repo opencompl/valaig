@@ -1,7 +1,7 @@
 module
 
+public import Valaig.Data.Class.Nullable
 public import Valaig.Data.Refs
-public import Valaig.Data.Nullable
 import Valaig.ForLean.Array
 
 public section

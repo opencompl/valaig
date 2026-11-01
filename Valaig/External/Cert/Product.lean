@@ -3,7 +3,7 @@ module
 public import Valaig.Aig
 public import Valaig.External.Aiger
 import Valaig.Data.VarCache
-import Valaig.Data.DetIter
+import Valaig.Data.Iter.Deterministic
 import Std.Data.HashMap.IteratorLemmas
 
 public section
@@ -115,7 +115,7 @@ private def internal (old : WFAig) (cert : Aiger) (certWf : cert.aig.WF := by gr
   let (eq:=_) (state, cache) := walk old cert
 
   let aig := state.deferredLatches.iter
-    |> Data.DetIter.wrap
+    |> Data.Iter.Deterministic.wrap
     |>.attachWith _ (by simp)
     |>.fold (init := ⟨state.aig, by grind⟩)
     fun (aig : { aig : WFAig // old ≤ aig ∧ aig.nodes = state.aig.nodes ∧ ∀ (idx : LatchIdx), idx.validIn state.aig → idx.validIn aig})

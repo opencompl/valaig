@@ -2,19 +2,21 @@ module
 
 public import Valaig.ForLean.Prelude
 public import Std.Data.HashSet
-public import Valaig.Data.Mapping
+public import Valaig.Data.Class.Mapping
+public import Valaig.Data.Abstract.ExtMap
 import Std.Data.Iterators.Producers.Range
 import Std.Data.Iterators.Lemmas.Producers.Range
 public import Valaig.ForLean.Array
 
 public section
 namespace Valaig.Data
+open Class
 
 /--
   `Pool α` is a memory pool data structure that allows storing, modifying, retrieving and freeing
   values referenced by unique `Nat` indices.
 -/
-structure Pool (α β : Type _) [Bijection α Nat] where
+structure Pool (α β : Type _) [Injection Nat α] where
   values : Array β
   frees : Std.HashSet Nat
 
@@ -95,12 +97,38 @@ def size (pool : Pool α β) : Nat :=
 -/
 @[inline]
 def nextIdx (pool : Pool α β) : α :=
-  bij.inv' <| pool.frees.iter.atIdxSlow? 0 |>.getD pool.capacity
+  bij.inv <| pool.frees.iter.atIdxSlow? 0 |>.getD pool.capacity
 
 @[simp, grind .]
 theorem nextIdx_not_in :
     pool.nextIdx ∉ pool := by
   grind [nextIdx]
+
+
+/--
+  An extensional view of the pool that is blind to the underlying free lists/ordering.
+-/
+@[expose, instance_reducible]
+def extMap (pool : Pool α β) : Abstract.ExtMap α β :=
+  .mk
+    (valid := (· ∈ pool))
+    (map := fun key valid => pool[key])
+    (size := pool.size)
+
+@[simp, grind =]
+theorem mem_extMap :
+    key ∈ pool.extMap ↔ key ∈ pool := by
+  rfl
+
+@[simp, grind =]
+theorem getElem_extMap (mem : key ∈ extMap pool) :
+    pool.extMap[key]'mem = pool[key] := by
+  rfl
+
+@[simp, grind =]
+theorem size_extMap :
+    pool.extMap.size = pool.size := by
+  rfl
 
 /--
   Create an empty pool with no memory allocated for elements.
@@ -123,6 +151,12 @@ theorem size_empty :
 theorem capacity_empty :
     (empty : Pool α β).capacity = 0 := by
   grind [empty]
+
+@[simp, grind =]
+theorem extMap_empty :
+    (.empty : Pool α β).extMap = .empty := by
+  apply Abstract.ExtMap.ext'
+  <;> grind [empty]
 
 @[inline]
 instance : Inhabited (Pool α β) where
@@ -147,8 +181,7 @@ attribute [local simp, local grind] erase
 
 @[simp, grind =]
 theorem mem_erase_iff :
-    key' ∈ (pool.erase key mem) ↔
-      key' ≠ key ∧ key' ∈ pool := by
+    key' ∈ (pool.erase key mem) ↔ key' ≠ key ∧ key' ∈ pool := by
   grind
 
 @[simp, grind =]
@@ -165,6 +198,12 @@ theorem size_erase :
 theorem capacity_erase :
     (pool.erase key mem).capacity = pool.capacity := by
   grind
+
+@[simp, grind =]
+theorem extMap_erase :
+    (pool.erase key mem).extMap = pool.extMap.erase key := by
+  apply Abstract.ExtMap.ext'
+  <;> grind
 
 end erase
 
@@ -219,6 +258,12 @@ theorem capacity_push :
 
 grind_pattern capacity_push => (pool.push val).capacity
 
+@[simp, grind =]
+theorem extMap_push :
+    (pool.push val).extMap = pool.extMap.push pool.nextIdx val := by
+  apply Abstract.ExtMap.ext'
+  <;> grind
+
 end push
 
 set_option linter.unusedVariables false in
@@ -260,6 +305,12 @@ theorem size_modify :
 theorem capacity_modify :
     (pool.modify key f).capacity = pool.capacity := by
   grind
+
+@[simp, grind =]
+theorem extMap_modify :
+    (pool.modify key f mem).extMap = pool.extMap.modify key f := by
+  apply Abstract.ExtMap.ext'
+  <;> grind
 
 end modify
 
@@ -383,6 +434,12 @@ theorem getElem_move [DecidableEq α] (mem' : key ∈ pool.move old new mem notm
         pool[key]'h := by
   grind
 
+@[simp, grind =]
+theorem extMap_move :
+    extMap (pool.move old new mem notmem) = (extMap pool).move old new := by
+  apply Abstract.ExtMap.ext'
+  <;> grind
+
 end move
 
 /--
@@ -390,7 +447,7 @@ end move
 -/
 @[inline]
 def iter (pool : Pool α β) :=
-  (0...pool.values.size).iter.filter (· ∉ pool.frees) |>.map bij.inv'
+  (0...pool.values.size).iter.filter (· ∉ pool.frees) |>.map bij.inv
 
 @[simp, grind =]
 theorem mem_iter_toList_iff_mem :
