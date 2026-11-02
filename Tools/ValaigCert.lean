@@ -5,7 +5,6 @@ import Valaig.External.Cert
 import Valaig.External.Sat.Std
 import Valaig.External.Sat.External
 import Valaig.Transform.Unroll
-import Valaig.Transform.TwoLevelSimp
 import Std.Sat.AIG.RelabelNat
 import Std.Sat.AIG.CNF
 
