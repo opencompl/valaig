@@ -1,6 +1,7 @@
 module
 
 public import Valaig.Aig
+public import Valaig.Data.Memo
 
 public section
 namespace Valaig.Transform
@@ -16,107 +17,152 @@ def assignMap (assign : LeafIdx -> Frame -> Bool) (map : Std.HashMap InputIdx In
   | none => assign idx frame
 | idx, frame => assign idx frame
 
-@[always_inline]
-private def walker (old : WFAig) : old.CachingForwardsWalker (WFAig × Std.HashMap InputIdx InputIdx) Lit where
-  stateMotive state size le := old ≤ state.fst ∧ ∀ idx, idx.validIn old → idx ∉ state.snd
-  cacheMotive state size le sm var lt lit :=
-    ∃ (h : lit.validIn state.fst),
+-- TODO: inputMap is not actually used, can we avoid actually computing it?
+structure State (old : WFAig) where
+  aig : WFAig := old
+  inputMap : Std.HashMap InputIdx InputIdx := .emptyWithCapacity old.numInputs
+
+  hmono : old ≤ aig := by grind
+  hvalid : ∀ idx, idx.validIn old → idx ∉ inputMap := by grind
+
+attribute [grind! .] State.hmono
+attribute [grind .] State.hvalid
+
+@[simp, grind unfold]
+abbrev walker.info (old : WFAig) : Data.Memo.VisitorInfo Var Lit (State old) where
+  lt := (· < ·)
+  keyInv var := var.validIn old
+  valInv state _ var _ lit :=
+    ∃ (h : lit.validIn state.aig),
       ∀ {assign},
-        ⟦old, var, assign⟧cv1 = ⟦state.fst, lit, assignMap assign state.snd⟧c0
+        ⟦old, var, assign⟧cv1 = ⟦state.aig, lit, assignMap assign state.inputMap⟧c0
 
-  init := ⟨old, .emptyWithCapacity old.numInputs⟩
-  initState := by grind
+open Data.Memo.ActionM in
+@[always_inline]
+def walker (old : WFAig) : Data.Memo.Visitor (walker.info old) :=
+  fun state var hvar => do
+    let rec @[always_inline] map (lit : Lit) (valid : lit.var < var := by grind) :
+        Data.Memo.ActionM _ _ _ { l : Lit // l.validIn state.aig } := do
+      let new ← get lit.var
+      return ⟨lit.mapTo new, by grind⟩
 
-  step var state cache valid size sm cm :=
-    match _ : state.fst[var] with
-    | .false       => (state, .false)
-    | .and lhs rhs => let (eq:=_) (aig, var) := state.fst.addAnd (cache.mapLit lhs) (cache.mapLit rhs)
-                      ((aig, state.snd), var)
-    | .input idx   => let (eq:=h) (aig, idx') := state.fst.addInput;
-                      ((aig, state.snd.insert idx' idx), idx'.getVar aig)
-    | .latch idx   => (state, idx.getNext state.fst)
+    match _ : state.aig[var] with
+    | .false       => .just .false
+    | .latch idx   => .just (idx.getNext state.aig)
+    | .and lhs rhs => let (eq:=_) (aig, lit) := state.aig.addAnd (←map lhs) (←map rhs)
+                      return (.mk aig state.inputMap, lit)
+    | .input idx   => let (eq:=_) (aig, idx') := state.aig.addInput
+                      have : ¬idx'.validIn state.aig := by grind
+                      return (.mk aig (state.inputMap.insert idx' idx), idx'.getVar aig)
 
-  stepState var state := by
-    intros
-    constructor
-    · split <;> grind
-    · grind [mem_inputs_newInputIdx (aig := state.fst)]
-  stepCache var state cache valid _ _ sm cm var' hvar := by
-    intros
-    exists by intros; split <;> grind
-    intro assign
-    split
-    · simp; grind
-    · simp; grind
-    next idx =>
-      simp only [WFAig.raw_fst_addInput, WFAig.snd_addInput, snd_addInput]
-      rw [denoteC_mono (mono_addInput (aig := state.fst))]
-      · rcases cm hvar with ⟨_, cm⟩
-        rw [cm]
-        apply denoteC_of_assign_eq (wf := by grind)
-        grind [assignMap]
-      all_goals grind
-    · simp; grind
-  stepCacheNew var state cache valid _ sm cm := by
-    intros
-    exists by intros; split <;> grind
-    intro assign
-    split
-    · simp; grind
-    · simp; grind (splits := 100)
-    · simp; grind [assignMap]
-    next idx heq =>
-      have : old.nodes[var] = Node.latch idx := by grind
-      simp only [denoteCV_getElem_nodes_latch this, getNext_eq]
-      have : state.fst.latches[idx] = old.latches[idx] := by grind
-      rw [denoteC_mono sm.left (lit := state.fst.latches[idx].next)]
-      · rw [Data.Abstract.ExtMap.getElem_mono (mono_latches_mono sm.left)]
-        · apply denoteC_of_assign_eq (wf := by grind)
+instance instWF {old : WFAig} : Data.Memo.WFVisitor (walker old) where
+  stateInv := by grind
+  valInv state var hki _ query _ walk hvi := by
+    intro motive
+    apply walker.fun_cases_unfolding (motive := motive)
+    <;> simp only [motive, walker.map]
+    <;> intros
+    <;> rename_i hpure hsi
+    <;> revert hpure
+    <;> simp [Option.isSome_bind, Option.any_eq_true_iff_get]
+    · grind
+    next idx _ =>
+      intros
+      constructor
+      · grind
+      · intro assign
+        have : old.nodes[var] = Node.latch idx := by grind
+        simp only [denoteCV_getElem_nodes_latch this, getNext_eq]
+        have : state.aig.latches[idx] = old.latches[idx] := by grind
+        rw [denoteC_mono state.hmono (lit := state.aig.latches[idx].next)]
+        · rw [Data.Abstract.ExtMap.getElem_mono (mono_latches_mono state.hmono)]
+          · apply denoteC_of_assign_eq (wf := by grind)
+            grind [assignMap]
+          · grind
+        all_goals grind
+    · grind
+    · grind [assignMap]
+  cachePreservation state root hroot var val hki hsi hci _ _ walk hci' := by
+    intro motive
+    apply walker.fun_cases_unfolding (motive := motive)
+    <;> simp only [motive]
+    <;> intros
+    <;> rename_i hpure hsi
+    <;> revert hpure
+    <;> simp [Option.isSome_bind, Option.any_eq_true_iff_get]
+    · grind
+    · grind
+    · grind
+    next aig' idx h _ =>
+      intro hpure
+      constructor
+      · grind
+      · intro assign
+        simp only [show aig' = state.aig.addInput.fst by grind, WFAig.raw_fst_addInput,
+          show idx = state.aig.addInput.snd by grind, WFAig.snd_addInput, snd_addInput]
+        rw [denoteC_mono (mono_addInput (aig := state.aig))]
+        · rcases hci with ⟨_, hci⟩
+          rw [hci]
+          apply denoteC_of_assign_eq (wf := by grind)
           grind [assignMap]
-        · grind
-      all_goals grind
+        all_goals grind
 
 end unroll
 
+open Data Memo in
 /--
   Unroll the Aig by one time step. The second timestep is appended onto the existing circuit
   as a combinational function.
 
   TODO: Strashing whilst unrolling
 -/
-def unroll (aig : WFAig) : WFAig × Data.VarCache Lit × Std.HashMap InputIdx InputIdx :=
-  let res := (unroll.walker aig).walk
-  (res.fst.fst, res.snd, res.fst.snd)
+def unroll (aig : WFAig) (entry : Var) (valid : entry.validIn aig := by grind) : WFAig × Lit :=
+  (go.fst.aig, go.snd)
+
+where
+  @[always_inline]
+  go :=
+    let w := dfsHashWalker (unroll.walker aig)
+    let s := w.new {}
+    let (eq:=_) (s', lit) := w.visit s entry
+    (w.state s', lit)
+
+@[always_inline]
+def unroll.inputMap (aig : WFAig) (entry : Var) (valid : entry.validIn aig) :=
+  (unroll.go aig entry valid).fst.inputMap
+
+variable {aig : WFAig} {entry : Var} {valid : entry.validIn aig}
 
 @[simp, grind! .]
-theorem mono_unroll (aig : WFAig) :
-    aig ≤ (unroll aig).fst := by
-  have := (unroll.walker aig).stateMotive_walk
-  grind [unroll, unroll.walker]
+theorem mono_unroll :
+    aig ≤ (unroll aig entry valid).fst := by
+  grind [unroll]
 
 @[simp, grind .]
-theorem size_cache_unroll {aig : WFAig} :
-    (unroll aig).snd.fst.size = aig.size := by
-  have := (unroll.walker aig).stateMotive_walk
-  grind [unroll, unroll.walker]
-
-@[simp, grind .]
-theorem mem_nodes_unroll_of_mem_cache {aig : WFAig} {var : Var} h :
-    ((unroll aig).snd.fst[var]'h).var ∈ (unroll aig).fst.nodes := by
-  have := (unroll.walker aig).cacheMotive_walk
-  grind [unroll, unroll.walker]
+theorem validIn_unroll :
+    (unroll aig entry valid).snd.validIn (unroll aig entry valid).fst := by
+  unfold unroll
+  fun_cases unroll.go
+  next wf s _ _ _ => grind [wf.valInv s entry]
 
 @[simp, grind =]
-theorem denote_unroll {assign} {aig : WFAig} {var : Var} mem :
-    ⟦(unroll aig).fst, (unroll aig).snd.fst[var]'mem, unroll.assignMap assign (unroll aig).snd.snd⟧c0 =
-      ⟦aig, var, assign⟧cv1 := by
-  have := (unroll.walker aig).cacheMotive_walk var (by grind)
-  grind [unroll, unroll.walker]
+theorem denote_unroll {assign} :
+    ⟦(unroll aig entry valid).fst, (unroll aig entry valid).snd,
+      unroll.assignMap assign (unroll.inputMap aig entry valid)⟧c0 =
+      ⟦aig, entry, assign⟧cv1 := by
+  unfold unroll unroll.inputMap
+  fun_cases unroll.go
+  next wf s _ _ _ =>
+    have ⟨_, h ⟩ := wf.valInv s entry (by grind)
+    simp only [unroll.go, h]
+    grind
 
-@[simp, grind .]
-theorem unroll_not_mem_of_mem_inputs {aig : WFAig} {idx : InputIdx} (mem : idx ∈ aig.inputs) :
-    idx ∉ (unroll aig).snd.snd := by
-  have := (unroll.walker aig).stateMotive_walk
-  grind [unroll, unroll.walker]
+@[simp, grind =]
+theorem denoteC_unroll_assignMap {assign} {lit : Lit} :
+    ⟦aig, lit, unroll.assignMap assign (unroll.inputMap aig entry valid)⟧c0 =
+      ⟦aig, lit, assign⟧c0 := by
+  apply denoteC_of_assign_eq
+  · grind
+  · grind [unroll.assignMap, unroll.inputMap]
 
 end Valaig.Transform

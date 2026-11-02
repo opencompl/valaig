@@ -46,14 +46,14 @@ namespace Checker
 
 def new (aig : WFAig) (bad : Lit) (invariant : Lit)
     (hbad : bad.validIn aig := by grind) (hinvariant : invariant.validIn aig := by grind) : Checker :=
-  let (eq:=_) (aig, cache, _) := Transform.unroll aig
+  let (eq:=_) (aig, invariantVarNext) := Transform.unroll aig invariant.var
   let (eq:=_) (aig, notImp) := aig.addAnd bad invariant
 
   -- Init: Invariant should hold initially
   let initBad := invariant.invert
 
   -- Consecution: Whenever the invariant holds in one cycle, it should also hold in the next
-  let (eq:=_) (aig, consecBad) := aig.addAnd invariant (cache.mapLit invariant.invert)
+  let (eq:=_) (aig, consecBad) := aig.addAnd invariant (invariant.mapTo invariantVarNext).invert
 
   -- Implication: Whenever invariant holds, bad shouldn't hold
   let impBad := notImp
@@ -80,12 +80,23 @@ theorem unreachable_of {bad : Lit} {invariant : Lit} {hbad hinv}
     grind [@hinit (assign · 0)]
   · simp only [consecAig, new, WFAig.snd_addAnd, WFAig.raw_fst_addAnd, Sat.Unsat_toStd_not_reset,
       Unsat] at hconsec
-    intro assign
+    intro assign h
     simp (disch := grind) only [denoteC_addAnd,
-      denoteC_mono (@mono_addAnd (Transform.unroll aig).fst bad invariant),
-      denoteC_mono (Transform.mono_unroll aig)] at hconsec
-    replace hconsec := hconsec (Transform.unroll.assignMap assign (Transform.unroll aig).snd.snd)
-    grind [denoteC_of_assign_eq, Transform.unroll.assignMap]
+      denoteC_mono Transform.mono_unroll,
+      denoteC_mono mono_addAnd,
+      denoteC_invert,
+      denoteC_mapTo_of] at hconsec
+    replace hconsec := hconsec (Transform.unroll.assignMap assign (Transform.unroll.inputMap aig invariant.var hinv))
+    simp (disch := grind) only [
+      Transform.denote_unroll,
+      ←denoteC_eq,
+      Bool.and_eq_false_imp,
+      Transform.denoteC_unroll_assignMap,
+      forall_const,
+      Bool.not_eq_eq_eq_not,
+      Bool.not_false,
+      h] at hconsec
+    simp [hconsec]
   · simp only [impAig, new, Sat.Unsat_toStd_not_reset, Unsat, denoteC_eq] at himp
     intro assign
     grind [himp assign]
