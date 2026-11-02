@@ -385,7 +385,7 @@ theorem asLatch_eq {idx : LatchIdx} :
     (latch idx).asLatch = idx := by
   rfl
 
-@[simp, grind =]
+@[grind =]
 theorem validIn_iff {idx : LeafIdx} :
     idx.validIn aig ↔
     match idx with
@@ -397,7 +397,7 @@ theorem validIn_iff {idx : LeafIdx} :
   `LeafIdx.getVar`/`LeafIdx.getVar?`/`LeafIdx.getVar!`.
 -/
 
-@[simp, grind =]
+@[grind =]
 theorem getVar_eq {idx : LeafIdx} valid :
     idx.getVar aig valid =
     match idx with
@@ -423,7 +423,7 @@ theorem getVar!_eq {idx : LeafIdx} :
   `LeafIdx.getLit`/`LeafIdx.getLit!`.
 -/
 
-@[simp, grind =]
+@[grind =]
 theorem getLit_eq {idx : LeafIdx} valid :
     idx.getLit aig valid =
     match idx with

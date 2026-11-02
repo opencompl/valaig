@@ -222,7 +222,7 @@ section inputsIter
 attribute [local simp, local grind] inputsIter
 
 @[simp, grind =]
-theorem length_inputsiter :
+theorem length_inputsIter :
     aig.inputsIter.length = aig.inputs.size := by
   grind [inputs]
 
@@ -278,7 +278,7 @@ section latchesIter
 attribute [local simp, local grind] latchesIter
 
 @[simp, grind =]
-theorem length_latchesiter :
+theorem length_latchesIter :
     aig.latchesIter.length = aig.latches.size := by
   grind [latches]
 
@@ -326,5 +326,57 @@ theorem toList_latchesIter_subset_mono {old new : Aig} (mono : old ≤ new) :
   grind
 
 end latchesIter
+
+/-
+  `leaves`.
+-/
+section leaves
+attribute [local simp, local grind] leaves
+
+@[simp, grind =]
+theorem length_leaves :
+    aig.leaves.length = aig.numLeaves := by
+  simp [←Std.Iter.length_toList_eq_length]
+
+@[simp, grind =]
+theorem length_toList_leaves :
+    aig.leaves.toList.length = aig.numLeaves := by
+  grind
+
+@[simp, grind =]
+theorem mem_leaves {idx : LeafIdx} :
+    idx ∈ aig.leaves.toList ↔ idx.validIn aig := by
+  grind [leaves]
+
+@[grind =]
+theorem toArray_leaves :
+    aig.leaves.toArray = aig.leaves.toList.toArray := by
+  grind
+
+@[simp, grind .]
+theorem nodup_leaves :
+    aig.leaves.toList.Nodup := by
+  grind [List.pairwise_iff_getElem]
+
+theorem distinct_leaves {idx idx' : Nat} (h : idx < aig.leaves.length) (h' : idx' < aig.leaves.length)
+    (diff : idx ≠ idx') :
+      aig.leaves.toList[idx] ≠ aig.leaves.toList[idx'] := by
+  grind [@nodup_leaves aig, List.pairwise_iff_getElem]
+
+grind_pattern distinct_leaves => aig.leaves.toList[idx], aig.leaves.toList[idx'] where
+  idx =/= idx'
+
+theorem Perm_leaves_iff {aig aig' : Aig} :
+    aig'.leaves.toList.Perm aig.leaves.toList ↔
+    ∀ (idx : LeafIdx), idx.validIn aig' ↔ idx.validIn aig := by
+  constructor
+  · grind [=_ mem_leaves, List.Perm.mem_iff]
+  · grind [List.Nodup.count]
+
+theorem toList_leaves_subset_mono {old new : Aig} (mono : old ≤ new) :
+    old.leaves.toList ⊆ new.leaves.toList := by
+  grind
+
+end leaves
 
 end Valaig.Aig

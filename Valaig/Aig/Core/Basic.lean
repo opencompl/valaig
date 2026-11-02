@@ -319,6 +319,13 @@ def numLatches (aig : Aig) : Nat :=
   aig._latches.size
 
 /--
+  The number of inputs and latches in the Aig.
+-/
+@[always_inline, simp, grind]
+abbrev numLeaves (aig : Aig) : Nat :=
+  aig.numInputs + aig.numLatches
+
+/--
   The number of and gate nodes in the Aig.
 -/
 abbrev numGates (aig : Aig) : Nat :=
