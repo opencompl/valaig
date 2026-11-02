@@ -20,7 +20,7 @@ namespace Valaig.Data.Memo
   - μ : user state
   - γ : monad return types
 -/
-variable {α β σ μ γ : Type} {a root : α} {b : β} {usr : μ}
+variable {α β σ μ γ δ : Type} {a root : α} {b : β} {usr : μ}
 
 /--
   An invariant on the key type used in the walker.
@@ -41,32 +41,43 @@ def StateInv (μ : Type) := μ -> Prop
 def ValInv (ki : KeyInv α) (si : StateInv μ) (β : Type) :=
   {s : μ} -> si s -> (a : α) -> ki a -> β -> Prop
 
+variable {ki : KeyInv α} {lt : α -> α -> Prop} {si : StateInv μ} {vi : ValInv ki si β}
+
+@[simp]
+abbrev ValInv.mapVal (vi : ValInv ki si γ) (f : β -> γ) : ValInv ki si β :=
+  fun hsi a hki b => vi hsi a hki (f b)
+
 @[expose, implicit_reducible]
 def Query (σ β : Type) (ki : KeyInv α) (lt : α -> α -> Prop) (root : α) :=
   σ -> (a : α) -> ki a -> lt a root -> Option β
 
-variable {ki : KeyInv α} {lt : α -> α -> Prop} {si : StateInv μ} {vi : ValInv ki si β}
-
 namespace Query
+variable {query : Query σ β ki lt root}
 
 @[expose, implicit_reducible]
-def respects (query : Query σ β ki lt root) (p : (a : α) -> ki a -> β -> Prop) (s : σ) :=
+def respects (query : Query σ β ki lt root) (p : (a : α) -> ki a -> β -> Prop) (s : σ) : Prop :=
   ∀ {k hki hlt v}, query s k hki hlt = some v → p k hki v
 
 @[grind .]
-theorem respects_get {query : Query σ β ki lt root} {p : (a : α) -> ki a -> β -> Prop} {s : σ}
+theorem respects_get {p : (a : α) -> ki a -> β -> Prop} {s : σ}
       (hrespects : query.respects p s) (k : α) hki hlt h :
     p k hki ((query s k hki hlt).get h) := by
   grind [respects]
 
 @[always_inline, specialize query]
-def unattach {p : β -> Prop} (query : Query σ { b : β // p b } ki lt root) : Query σ β ki lt root :=
-  fun s a hki hlt => (query s a hki hlt).unattach
+def mapVal (query : Query σ β ki lt root) (f : β -> γ) : Query σ γ ki lt root :=
+  fun s a hki lt =>
+    (query s a hki lt).map f
 
 @[simp, grind =]
-theorem unattach_eq {p : β -> Prop} {query : Query σ { b : β // p b } ki lt root} {s a} hki hlt :
-    (query.unattach s a hki hlt) = (query s a hki hlt).unattach := by
+theorem mapVal_eq {f : β -> γ} {s a} hki hlt :
+    (query.mapVal f s a hki hlt) = (query s a hki hlt).map f := by
   rfl
+
+@[simp]
+theorem mapVal_respects {hsi : si usr} {vi : ValInv ki si γ} {f : β -> γ} {s : σ} :
+    query.respects (vi.mapVal f hsi) s = (query.mapVal f).respects (vi hsi) s := by
+  simp [respects]
 
 end Query
 
@@ -78,50 +89,41 @@ def Enqueue (query : Query σ β ki lt root) :=
     { s' : σ // query s' = query s }
 
 namespace Enqueue
+variable {query : Query σ β ki lt root}
 
 @[simp]
-theorem respects_enqueue {query : Query σ β ki lt root} {enqueue : Enqueue query}
+theorem respects_enqueue {enqueue : Enqueue query}
     {p : (a : α) -> ki a -> β -> Prop} {s : σ} {a : α} {hki hlt heq} :
     query.respects p (enqueue s a hki hlt heq) ↔ query.respects p s := by
   grind
 
-@[always_inline, specialize query enqueue]
-def unattach {p : β -> Prop} {query : Query σ { b : β // p b } ki lt root}
-    (enqueue : Enqueue query) : Enqueue query.unattach :=
-  fun s a hki hlt hnone =>
-    ⟨enqueue s a hki hlt (by simp at hnone; grind), by grind⟩
+@[always_inline, specialize enq]
+def mapVal (enq : Enqueue query) (f : β -> γ) : Enqueue (query.mapVal f) :=
+  fun s a hki lt hq =>
+    ⟨enq s a hki lt (by simp_all), by grind⟩
 
 @[simp, grind =]
-theorem unattach_eq {p : β -> Prop} {query : Query σ { b : β // p b } ki lt root}
-    {enqueue : Enqueue query} {s a} hki hlt hnone :
-    (enqueue.unattach s a hki hlt hnone).val = (enqueue s a hki hlt (by simp at hnone; grind)).val := by
+theorem mapVal_eq {f : β -> γ} {enq : Enqueue query} {s a} hki hlt heq :
+    (enq.mapVal f s a hki hlt heq).val = (enq s a hki hlt (by simp_all)).val := by
   rfl
 
 /--
   This captures a relationship between states that is true if they have had at least one
   and potentially multiple variables enqueued.
 -/
-inductive reach {query : Query σ β ki lt root} (enq : Enqueue query) : σ -> σ -> Prop
+inductive reach (enq : Enqueue query) : σ -> σ -> Prop
 | init {s a} (hki := by grind) (hlt := by grind) (hq := by grind) : enq.reach s (enq s a hki hlt hq)
 | trans {s s' a} (hs : enq.reach s s') (hki := by grind) (hlt := by grind) (hq := by grind) : enq.reach s (enq s' a hki hlt hq)
 
-theorem reach.rel {query : Query σ β ki lt root} {enq : Enqueue query} {p : σ -> σ -> Prop} {s s'}
+theorem reach.rel {enq : Enqueue query} {p : σ -> σ -> Prop} {s s'}
     (h : enq.reach s s')
     (rel : ∀ s a hki hlt hq, p s (enq s a hki hlt hq))
     (trans : ∀ a b c, p a b → p b c → p a c) :
     p s s' := by
   induction h <;> grind
 
-@[simp, grind →]
-theorem reach_of_reach_unattach {p : β -> Prop} {query : Query σ { b : β // p b } ki lt root}
-    {enq : Enqueue query} {s s'} (h : enq.unattach.reach s s') :
-    enq.reach s s' := by
-  induction h with
-  | init hki hlt hq => exact .init hki hlt (by simp at hq; grind)
-  | trans _ hki hlt hq ih => exact .trans ih hki hlt (by simp at hq; grind)
-
 @[grind .]
-theorem query_of_reach {query : Query σ β ki lt root} {enq : Enqueue query} {s s'} (h : enq.reach s s') :
+theorem query_of_reach {enq : Enqueue query} {s s'} (h : enq.reach s s') :
     query s' = query s := by
   induction h <;> grind
 
@@ -135,8 +137,22 @@ variable {query : Query σ β ki lt root} {enq : Enqueue query}
   onto the walker state.
 -/
 inductive Action (usr : μ) (enq : Enqueue query) (γ : Type) : σ -> σ -> Type
-| pure {s s'} (val : γ) (heq : s' = s := by grind): Action usr enq γ s s'
+| pure {s s'} (val : γ) (heq : s' = s := by grind) : Action usr enq γ s s'
 | enqueued {s s'} (usr' : μ) (heq : usr' = usr := by grind) (h : enq.reach s s' := by grind) : Action usr enq γ s s'
+
+variable {hsi : si usr} {s s' : σ}
+
+namespace Action
+
+@[always_inline]
+def mapVal {f : β -> δ} : (action : Action usr (enq.mapVal f) γ s s') -> Action usr enq γ s s'
+|.pure val heq => .pure val heq
+| .enqueued usr' heq h => .enqueued usr' heq <| by
+  induction h with
+  | init => apply Enqueue.reach.init
+  | trans => apply Enqueue.reach.trans; assumption
+
+end Action
 
 @[ext, grind ext]
 structure ActionState (hsi : si usr) (vi : ValInv ki si β) (enq : Enqueue query) (s : σ) (γ : Type) where
@@ -147,8 +163,6 @@ structure ActionState (hsi : si usr) (vi : ValInv ki si β) (enq : Enqueue query
 @[expose, implicit_reducible]
 def ActionM (hsi : si usr) (vi : ValInv ki si β) (enq : Enqueue query) (γ : Type) :=
   (s : σ) -> query.respects (vi hsi) s -> ActionState hsi vi enq s γ
-
-variable {hsi : si usr} {s s' : σ}
 
 namespace ActionState
 variable {action : ActionState hsi vi enq s γ}
@@ -164,10 +178,24 @@ theorem value?_of_pure {v : γ} {heq} (hact : action.action = .pure v heq) :
     action.value? = v := by
   grind [value?]
 
+@[always_inline]
+def mapVal {vi : ValInv ki si δ} {f : β -> δ} (action : ActionState hsi vi (enq.mapVal f) s γ) :
+    ActionState hsi (vi.mapVal f) enq s γ :=
+  { action with
+    hvi := by simp [@action.hvi]
+    action := action.action.mapVal
+  }
+
 end ActionState
 
 namespace ActionM
 open ActionState
+
+@[always_inline]
+def mapVal {vi : ValInv ki si δ} {f : β -> δ} (action : ActionM hsi vi (enq.mapVal f) γ) :
+    ActionM hsi (vi.mapVal f) enq γ :=
+  fun s hs =>
+    (action s (by simp at hs; trivial)).mapVal
 
 @[always_inline]
 instance : Monad (ActionM hsi vi enq) where
@@ -189,7 +217,7 @@ theorem value?_dite {c : Prop} [Decidable c] {a : c -> ActionM hsi vi enq γ} {b
   grind
 
 @[local simp, local grind =]
-theorem bind_eq {δ : Type} {a : ActionM hsi vi enq δ} {b : δ -> ActionM hsi vi enq γ} :
+theorem bind_eq {a : ActionM hsi vi enq δ} {b : δ -> ActionM hsi vi enq γ} :
   (a >>= b) s hvi =
     let va := a s hvi
     match _ : va.action with
@@ -208,7 +236,7 @@ theorem value?_pure {val : γ} :
   rfl
 
 @[simp, grind =]
-theorem value?_bind {δ : Type} {a : ActionM hsi vi enq δ} {b : δ -> ActionM hsi vi enq γ} :
+theorem value?_bind {a : ActionM hsi vi enq δ} {b : δ -> ActionM hsi vi enq γ} :
     ((a >>= b) s hvi).value? =
       (a s hvi).value? >>= (fun x => (b x s hvi).value?) := by
   grind [value?]
@@ -259,11 +287,11 @@ theorem value?_just {val : γ} :
   simp [just]
 
 @[always_inline]
-def pair {δ : Type} (a : δ) (b : γ): ActionM hsi vi enq (δ × γ) :=
+def pair (a : δ) (b : γ): ActionM hsi vi enq (δ × γ) :=
   return (a, b)
 
 @[simp, grind =]
-theorem value?_pair {δ : Type} {a : δ} {b : γ} :
+theorem value?_pair {a : δ} {b : γ} :
     ((pair a b : ActionM hsi vi enq (δ × γ)) s hvi).value? = (a, b) := by
   simp [pair]
 
