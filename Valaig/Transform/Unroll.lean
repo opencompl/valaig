@@ -39,8 +39,8 @@ abbrev walker.info (old : WFAig) : Data.Memo.VisitorInfo Var Lit (State old) whe
 
 open Data.Memo.ActionM in
 @[always_inline]
-def walker (old : WFAig) : Data.Memo.Visitor (walker.info old) :=
-  fun state var hvar => do
+def walker (old : WFAig) : (walker.info old).visitor :=
+  fun _ state var hvar => do
     let rec @[always_inline] map (lit : Lit) (valid : lit.var < var := by grind) :
         Data.Memo.ActionM _ _ _ { l : Lit // l.validIn state.aig } := do
       let new ← get lit.var
@@ -143,7 +143,9 @@ theorem validIn_unroll :
     (unroll aig entry valid).snd.validIn (unroll aig entry valid).fst := by
   unfold unroll
   fun_cases unroll.go
-  next wf s _ _ _ => grind [wf.valInv s entry]
+  next wf s _ _ _ =>
+    have := wf.valInv s entry
+    grind
 
 @[simp, grind =]
 theorem denote_unroll {assign} :

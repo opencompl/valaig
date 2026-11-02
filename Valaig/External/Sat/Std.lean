@@ -23,8 +23,8 @@ abbrev walker.info (aig : WFAig) (reset : Bool) : Data.Memo.VisitorInfo Var Lit 
 
 open Data.Memo.ActionM in
 @[always_inline]
-def walker (aig : WFAig) (reset : Bool) : Data.Memo.Visitor (walker.info aig reset) :=
-  fun std var => do
+def walker (aig : WFAig) (reset : Bool) : (walker.info aig reset).visitor :=
+  fun _ std var => do
     let rec @[always_inline] map (lit : Lit) (valid : lit.var < var := by grind) :
         Data.Memo.ActionM _ _ _ { l : Lit // std.contains l.var } := do
       let new ← get lit.var
