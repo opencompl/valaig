@@ -1,9 +1,51 @@
 module
 
+public import Valaig.Data.Class.Map
+
 public section
 namespace Valaig.Data.Array
 
+open Class (Map)
+
 variable {α : Type _} {arr : Array α}
+
+instance : Map Nat α (Array α) where
+
+instance : Map.Ext (Array α) where
+  ext a := {
+    valid i := i < a.size
+    map i h := a[i]'h
+    size := a.size
+  }
+
+@[simp, grind =]
+theorem mem_ext (i : Nat) :
+    i ∈ (Map.ext arr) ↔ i < arr.size := by
+  rfl
+
+@[simp, grind =]
+theorem getElem_ext {i : Nat} (h : (Map.ext arr).valid i) :
+    (Map.ext arr)[i]'h = arr[i]'h := by
+  rfl
+
+@[simp, grind =]
+theorem size_ext :
+    (Map.ext arr).size = arr.size := by
+  rfl
+
+instance : Map.Empty (Array α) where
+  empty := .emptyWithCapacity
+
+@[simp, grind =]
+theorem map_empty_eq (n : Nat) :
+    (Map.empty n : Array α) = .emptyWithCapacity n := by
+  rfl
+
+instance : Map.LawfulEmpty (Array α) where
+  ext_empty n := by apply Abstract.ExtMap.ext' <;> grind
+
+instance : Map.LawfulGetElem (Array α) where
+  getElem_ext := by simp
 
 /--
   Grow the array to contain at least size elements, filling in new elements with val.
@@ -41,6 +83,9 @@ def insertD (arr : Array α) (idx : Nat) (val default : α) : Array α :=
   else
     (growTo arr idx default).push val
 
+instance : Map.InsertD (Array α) where
+  insertD := insertD
+
 section insertD
 variable {idx : Nat} {val default : α}
 
@@ -54,6 +99,16 @@ theorem getElem_insertD {idx' : Nat} h :
     (insertD arr idx' val default)[idx]'h =
       if idx = idx' then val else arr[idx]?.getD default := by
   grind [insertD]
+
+@[simp, grind =]
+theorem map_insertD_eq :
+    Map.insertD arr idx val default = insertD arr idx val default := by
+  rfl
+
+instance : Map.LawfulInsertD (Array α) where
+  getElem_insertD := by
+    classical
+    grind
 
 end insertD
 
