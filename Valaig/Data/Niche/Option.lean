@@ -11,13 +11,13 @@ open Class
    `none` case of an Option within unused encoding space, defined by the `Niche` instance.
 -/
 @[ext, local grind ext]
-structure Option {β : Type _} (α : Type _) [map : Niche α β] where
+structure Option {β : Type _} (α : Type _) [niche : Niche α β] where
   ofRaw ::
     raw : β
-    h : raw = map.niche ∨ raw ∈ map.domain := by grind
+    h : raw = niche.niche ∨ raw ∈ niche.domain := by grind
 
 namespace Option
-variable {α β : Type _} [map : Niche α β]
+variable {α β γ δ : Type _} [niche : Niche α β] [Niche γ δ]
 attribute [local grind .] Option.h
 
 @[always_inline]
@@ -28,25 +28,28 @@ instance [DecidableEq β] : DecidableEq (Option α) :=
 
 @[always_inline]
 def none : Option α :=
-  .ofRaw map.niche
+  .ofRaw niche.niche
 
 @[simp, grind =]
 theorem raw_none :
-    (none : Option α).raw = map.niche := by
+    (none : Option α).raw = niche.niche := by
   rfl
+
+instance : Inhabited (Option α) where
+  default := .none
 
 @[always_inline]
 def some (val : α) : Option α :=
-  .ofRaw (map.map val)
+  .ofRaw (niche.map val)
 
 @[simp, grind =]
 theorem raw_some {val : α} :
-    (some val).raw = map.map val := by
+    (some val).raw = niche.map val := by
   rfl
 
 @[grind inj]
 theorem some_inj :
-    Function.Injective (some (map := map)) := by
+    Function.Injective (some (niche := niche)) := by
   grind
 
 variable [DecidableEq β]
@@ -57,7 +60,7 @@ def isSome (val : Option α) : Bool :=
 
 @[always_inline]
 def get (val : Option α) (h : val.isSome := by grind) : α :=
-  map.inv val.raw (by grind [isSome])
+  niche.inv val.raw (by grind [isSome])
 
 @[inline]
 def unpack (val : Option α) : _root_.Option α :=
@@ -78,7 +81,7 @@ theorem ext_of_unpack {a b : Option α} (h : a.unpack = b.unpack) :
 
 @[grind inj]
 theorem unpack_inj :
-    Function.Injective (unpack (map := map)) := by
+    Function.Injective (unpack (niche := niche)) := by
   simp
 
 @[simp, grind =]
@@ -89,7 +92,7 @@ theorem unpack_none :
 @[simp, grind =]
 theorem unpack_some {val : α} :
     (some val).unpack = .some val := by
-  grind [unpack, some, isSome, get, none, map.unreachable]
+  grind [unpack, some, isSome, get, none, niche.unreachable]
 
 @[simp, grind =]
 theorem isSome_eq {val : Option α} :
@@ -117,12 +120,16 @@ instance : Coe α (Option α) where
   coe := some
 
 @[always_inline]
-instance {var : α} : CoeDep (Option α) (some var) α where
-  coe := var
-
-@[always_inline]
 instance : Coe (_root_.Option α) (Option α) where
   coe := pack
+
+@[always_inline]
+instance {a : α} : CoeDep (_root_.Option α) (.some a) (Option α) where
+  coe := .some a
+
+@[always_inline]
+instance {β : Type} : CoeDep (_root_.Option β) .none (Option α) where
+  coe := .none
 
 @[always_inline]
 instance : Coe (Option α) (_root_.Option α) where
@@ -132,6 +139,14 @@ instance : Bijection (Option α) (_root_.Option α) where
   map := unpack
   inv := pack
   left_inv := by simp
+
+@[always_inline]
+instance : InjectionC (Option α) β where
+  map := raw
+  inv b h := ⟨b, by grind⟩
+
+instance [Repr α] : Repr (Option α) where
+  reprPrec x n := reprPrec x.unpack n
 
 @[always_inline]
 instance [Hashable β] : Hashable (Option α) where
