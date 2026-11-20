@@ -2,6 +2,7 @@ module
 
 public import Valaig.Data.Class.Map
 public import Valaig.Data.Class.Mapping
+import Valaig.ForLean.List
 
 public section
 namespace Valaig.Data
@@ -17,7 +18,8 @@ structure InjMap {γ δ : Type _} (α β σ : Type _)
     [injk : Injection α γ] [injv : Injection β δ] [Map γ δ σ] [Map.Ext σ] where
   ofRaw ::
     raw : σ
-    h : ∀ (k : γ) h, (Map.ext raw)[k]'h ∈ injv.domain := by grind
+    hkey : ∀ (k : γ), k ∈ (Map.ext raw) → k ∈ injk.domain := by grind
+    hval : ∀ (k : γ) h, (Map.ext raw)[k]'h ∈ injv.domain := by grind
 
 abbrev InjKeyMap {γ β : Type _} (α σ : Type _) [Injection α γ] [Map γ β σ] [Map.Ext σ] : Type _ :=
   InjMap α β σ
@@ -28,7 +30,7 @@ abbrev InjValMap {δ α : Type _} (β σ : Type _) [Injection β δ] [Map α δ 
 namespace InjMap
 variable {α β γ δ σ : Type _} [injk : Injection α γ] [injv : Injection β δ] [Map γ δ σ]
 variable [Map.Ext σ] {map : InjMap α β σ}
-attribute [local grind →] InjMap.h
+attribute [local grind →] InjMap.hkey InjMap.hval
 
 instance : Map α β (InjMap α β σ) where
 
@@ -141,48 +143,25 @@ theorem insert_eq {k : α} {v : β} :
 
 end insert
 
-section insertD
-variable [Map.InsertD σ] [lawful : Map.LawfulInsertD σ]
+section keys
+variable [Map.Keys σ] [Map.LawfulKeys σ]
 
-@[always_inline, local grind]
-def insertD (map : InjMap α β σ) (key : α) (val default : β) : InjMap α β σ :=
-  {
-    raw := Map.insertD map.raw (injk.map key) (injv.map val) (injv.map default)
-    h k h := by
-      classical
-      simp only [lawful.getElem_insertD]
-      by_cases k ∈ Map.ext map.raw
-      <;> grind
-  }
+instance : Map.Keys (InjMap α β σ) where
+  keys map := (Map.keys map.raw).attach.map (injk.inv ·.val)
 
-instance : Map.InsertD (InjMap α β σ) where
-  insertD := insertD
-
-instance : Map.LawfulInsertD (InjMap α β σ) where
-  size_insertD := by
-    simp only [Map.InsertD.insertD]
-    have := lawful.size_insertD
-    grind
-  valid_insertD := by
-    have := lawful.valid_insertD
-    simp only [Map.InsertD.insertD, Abstract.ExtMap.valid_iff] at this ⊢
-    grind
-  valid_insertD_self := by
-    simp only [Map.InsertD.insertD]
-    have := lawful.valid_insertD_self
-    grind
-  getElem_insertD := by
-    classical
-    have := lawful.getElem_insertD
-    simp only [Map.InsertD.insertD, getElem_ext, getElem?_def]
-    grind
-
-@[simp, grind =]
-theorem insertD_eq {k : α} {v d : β} :
-    map.insertD k v d = Map.insertD map k v d := by
+@[local simp, local grind =]
+theorem keys_eq :
+    Map.keys map = (Map.keys map.raw).attach.map (injk.inv ·.val) := by
   rfl
 
-end insertD
+instance : Map.LawfulKeys (InjMap α β σ) where
+  mem_keys map k := by
+    constructor
+    · grind
+    · simp
+      grind
+
+end keys
 
 instance {α β γ δ σ : Type _} {valid} [Map.Cache γ δ σ valid] [Map.LawfulCache γ δ σ valid]
       [injk : Injection α γ] [injv : Injection β δ] :

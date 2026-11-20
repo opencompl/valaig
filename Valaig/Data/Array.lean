@@ -117,6 +117,16 @@ instance : Map.LawfulInsertD (Array α) where
 
 end insertD
 
+instance : Map.Keys (Array α) where
+  keys arr := .range arr.size
+
+@[simp, grind =]
+theorem keys_eq (arr : Array α) :
+    Map.keys arr = .range arr.size := by
+  rfl
+
+instance : Map.LawfulKeys (Array α) where
+
 /--
   A wrapper around `Array` that allows arbitrary types to be used as the key as long as they
   have an injection to `Nat`.

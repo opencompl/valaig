@@ -22,10 +22,11 @@ class Ext {α β : outParam (Type _)} (γ : Type _) [Map α β γ] where
   ext : γ -> Abstract.ExtMap α β
 
 @[always_inline, simp, grind unfold]
-abbrev ext [e : Ext γ] := e.ext
+abbrev ext [e : Ext γ] : γ -> Abstract.ExtMap α β :=
+  e.ext
 
 @[always_inline, simp, grind unfold]
-abbrev size [Ext γ] (s : γ) :=
+abbrev size [Ext γ] (s : γ) : Nat :=
   (ext s).size
 
 instance [e : Ext γ] {val : γ} : CoeDep γ val (Abstract.ExtMap α β) where
@@ -42,7 +43,8 @@ class Empty (γ : Type _) where
   empty (size : Nat := 1) : γ
 
 @[always_inline, simp, grind unfold]
-abbrev empty [e : Empty γ] (size : Nat := 1) := e.empty size
+abbrev empty [e : Empty γ] (size : Nat := 1) : γ :=
+  e.empty size
 
 @[always_inline]
 instance (priority := low) {γ : Type _} [EmptyCollection γ] : Empty γ where
@@ -75,7 +77,7 @@ class Insert {α β : outParam (Type _)} (γ : Type _) [Map α β γ] where
   insert : γ -> α -> β -> γ
 
 @[always_inline, simp, grind unfold]
-abbrev insert [i : Insert γ] (map : γ) (key : α) (val : β) :=
+abbrev insert [i : Insert γ] (map : γ) (key : α) (val : β) : γ :=
   i.insert map key val
 
 class LawfulInsert {α β : outParam (Type _)} (γ : Type _) [Map α β γ] [Ext γ] [Insert γ] where
@@ -92,7 +94,7 @@ class InsertD {α β : outParam (Type _)} (γ : Type _) [Map α β γ] where
   insertD : γ -> α -> (val : β) -> (default : β) -> γ
 
 @[always_inline, simp, grind unfold]
-abbrev insertD [i : InsertD γ] (map : γ) (key : α) (val default : β) :=
+abbrev insertD [i : InsertD γ] (map : γ) (key : α) (val default : β) : γ :=
   i.insertD map key val default
 
 open Classical in
@@ -122,6 +124,25 @@ instance [Insert γ] [Ext γ] [LawfulInsert γ] : LawfulInsertD γ where
   getElem_insertD := by
     classical
     grind
+
+/--
+  Returns a list of the keys valid in the datastructure, useful mainly for reasoning about
+  how valid keys relates to size.
+-/
+class Keys {α β : outParam (Type _)} (γ : Type _) [Map α β γ] where
+  keys : γ -> List α
+
+class LawfulKeys {α β : outParam (Type _)} (γ : Type _) [Map α β γ] [Ext γ] [Keys γ] where
+  length_keys (s : γ) : (Keys.keys s).length = size s := by grind
+  mem_keys (s : γ) k : k ∈ (Keys.keys s) ↔ k ∈ ext s := by grind
+  nodup_keys (s : γ) : (Keys.keys s).Nodup := by grind
+
+attribute [simp, grind =] LawfulKeys.mem_keys LawfulKeys.length_keys
+attribute [simp, grind .] LawfulKeys.nodup_keys
+
+@[always_inline, simp, grind unfold]
+abbrev keys [k : Keys γ] (map : γ) : List α :=
+  k.keys map
 
 class Cache (α β : outParam (Type _)) (γ : Type _) (valid : outParam (γ -> α -> Prop)) extends
   Map α β γ, Empty γ, GetElem? γ α β valid, Insert γ
@@ -166,6 +187,17 @@ theorem ext_eq (s : Std.HashMap α β) :
 instance : DecidableExt (Std.HashMap α β) := by
   simp only [DecidableExt, ext_eq]
   infer_instance
+
+instance : Keys (Std.HashMap α β) where
+  keys s := s.keys
+
+@[simp, grind =]
+theorem keys_eq (s : Std.HashMap α β) :
+    keys s = s.keys := by
+  rfl
+
+instance [LawfulBEq α] : LawfulKeys (Std.HashMap α β) where
+  nodup_keys := by simp [Std.HashMap.nodup_keys]
 
 instance [LawfulBEq α] : LawfulCache α β (Std.HashMap α β) Membership.mem where
 
