@@ -4,9 +4,12 @@ public import Valaig.ForLean.Prelude
 public import Std.Sat.AIG.Basic
 import Std.Sat.AIG.Lemmas
 public import Valaig.Data.Class.FiniteOrder
+public import Valaig.Data.Class.Mapping
 
 public section
 namespace Valaig
+
+open Valaig.Data.Class (Bijection)
 
 /--
 Variable: a reference to a node in an Aig based on its index.
@@ -23,6 +26,11 @@ structure Var where
 
 namespace Var
 variable {var : Var}
+
+@[always_inline]
+instance : Bijection Var Nat where
+  map := idx
+  inv := ofIdx
 
 @[simp]
 theorem ofIdx_idx :
@@ -154,6 +162,11 @@ structure Lit where
 
 namespace Lit
 variable {lit : Lit}
+
+@[always_inline]
+instance : Bijection Lit Nat where
+  map := idx
+  inv := ofIdx
 
 deriving instance DecidableEq, Repr, BEq, ReflBEq, LawfulBEq for Lit
 instance : EquivBEq Lit := by constructor
