@@ -84,6 +84,13 @@ private theorem getElem_eq (h : key ∈ pool) :
     pool[key] = pool.values[bij.map key] := by
   rfl
 
+@[inline]
+instance : GetElem? (Pool α β) α β (fun pool key => key ∈ pool) where
+  getElem? pool key := if h : key ∈ pool then pool[key] else none
+
+instance : LawfulGetElem (Pool α β) α β (fun pool key => key ∈ pool) where
+  getElem?_def := by simp +instances only [instGetElem?Mem]; grind
+
 /--
   Return the number of elements currently in the pool.
 -/
