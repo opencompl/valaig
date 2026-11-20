@@ -9,7 +9,7 @@ public import Valaig.Data.Class.Mapping
 public section
 namespace Valaig
 
-open Valaig.Data.Class (Bijection)
+open Valaig.Data.Class (BijectionC)
 
 /--
 Variable: a reference to a node in an Aig based on its index.
@@ -34,7 +34,7 @@ theorem ofIdx_idx :
   grind
 
 @[always_inline]
-instance : Bijection Var Nat where
+instance : BijectionC Var Nat where
   map := idx
   inv := ofIdx
 
@@ -155,7 +155,7 @@ namespace Lit
 variable {lit : Lit}
 
 @[always_inline]
-instance : Bijection Lit Nat where
+instance : BijectionC Lit Nat where
   map := idx
   inv := ofIdx
 

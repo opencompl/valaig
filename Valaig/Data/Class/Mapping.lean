@@ -9,8 +9,8 @@ attribute [simp, grind] Function.Injective
 
 /--
   An invertible injection defines an executable injective function from α to β and its inverse.
-  This should generally be reserved for injections that are very cheap to execute, such as from
-  a single field structure to its field, as users assume mapping is fast.
+  This should generally be reserved for injections that are very cheap to execute. See also
+  `InjectionC` where there is one particularly cheap/canonical injection.
 
   This allows datastructures to use a simpler type internally (such as Nat) while exposing
   a richer type on the API.
@@ -20,10 +20,16 @@ class Injection (α β : Type _) where
   inv : (b : β) -> (h : ∃ a, map a = b := by grind) -> α
   left_inv : ∀ (a : α), inv (map a) (by simp) = a := by grind
 
+/--
+  A "canonical" `Injection` is one where there is a particular default choice to inject to.
+  This should generally be reserved for injections that are cheap to execute.
+-/
+class InjectionC (α : Type _) (β : semiOutParam (Type _)) extends Injection α β
+
 attribute [simp] Injection.map Injection.inv
 
 namespace Injection
-variable {α β : Type _}
+variable {α β γ : Type _}
 
 @[simp, grind =]
 theorem inv_map [inj : Injection α β] {a : α} h :
@@ -41,6 +47,9 @@ theorem map_inj [inj : Injection α β] :
   have := inj.left_inv
   grind
 
+/--
+  The domain of an injection is the set of values reachable through the map.
+-/
 @[expose]
 def domain (inj : Injection α β) : Set β :=
   .ofFn fun b => ∃ a, inj.map a = b
@@ -51,43 +60,53 @@ theorem mem_domain_iff [inj : Injection α β] (b : β) :
   rfl
 
 @[instance_reducible]
-def trans {α β γ : Type _} [ab : Injection α β] [bg : Injection β γ] : Injection α γ where
+def trans [ab : Injection α β] [bg : Injection β γ] : Injection α γ where
   map := bg.map ∘ ab.map
   inv n h := ab.inv (bg.inv n)
 
-instance {n : Nat} : Injection (Fin n) Nat where
-  map n := n
-  inv n h := ⟨n, by grind⟩
+instance [ab : InjectionC α β] [bg : InjectionC β γ] : InjectionC α γ where
+  map := bg.map ∘ ab.map
+  inv n h := ab.inv (bg.inv n)
 
-instance {p : α -> Prop} : Injection (Subtype p) α where
-  map n := n
-  inv n h := ⟨n, by grind⟩
-
-instance : Injection α (Option α) where
+@[always_inline]
+instance (priority := low) : Injection α (Option α) where
   map n := some n
   inv n h := n.get (by grind)
 
--- TODO: It would be nice to make this for arbitrary β, but it causes inference order issues
+instance {n : Nat} : InjectionC (Fin n) Nat where
+  map n := n
+  inv n h := ⟨n, by grind⟩
+
+instance {p : α -> Prop} : InjectionC (Subtype p) α where
+  map n := n
+  inv n h := ⟨n, by grind⟩
+
 @[always_inline]
-instance (priority := low) [inj : Injection α Nat] : Hashable α where
+instance (priority := low) [inj : InjectionC α β] [Hashable β] : Hashable α where
   hash a := hash (inj.map a)
 
 end Injection
 
 /--
-  An invertible bijection defines an executable bijective function from α to β and its inverse.
-  This should generally be reserved for bijections that are very cheap to execute, such as from
-  a single field structure to its field, as users assume mapping is fast.
+  An invertible injection defines an executable bijective function from α to β and its inverse.
+  This should generally be reserved for bijections that are very cheap to execute. See also
+  `BijectionC` where there is one particularly cheap/canonical bijection.
 
   This allows datastructures to use a simpler type internally (such as Nat) while exposing
   a richer type on the API.
 -/
-class Bijection (α : Type _) (β : outParam (Type _)) where
+class Bijection (α β : Type _) where
   map : α -> β
   inv : (b : β) -> α
 
   left_inv : ∀ (a : α), inv (map a) = a := by grind
   right_inv : ∀ (b : β), map (inv b) = b := by grind
+
+/--
+  A "canonical" `Bijection` is one where there is a particular default type to biject to.
+  This should generally be reserved for bijections that are cheap to execute.
+-/
+class BijectionC (α : Type _) (β : semiOutParam (Type _)) extends Bijection α β
 
 attribute [simp] Bijection.map Bijection.inv
 
@@ -116,25 +135,29 @@ theorem inv_inj [bij : Bijection α β] :
   have := bij.right_inv
   grind
 
+instance : Bijection α α where
+  map := id
+  inv := id
+
+instance [bij : Bijection α β] : Bijection β α where
+  map := bij.inv
+  inv := bij.map
+
 instance [bij : Bijection α β] : Injection α β where
   map := bij.map
   inv n h := bij.inv n
 
-instance [bij : Bijection β α] : Injection α β where
-  map := bij.inv
-  inv n h := bij.map n
+instance [bij : BijectionC α β] : InjectionC α β where
+  map := bij.map
+  inv n h := bij.inv n
 
 @[instance_reducible]
 def trans {α β γ : Type _} [ab : Bijection α β] [bg : Bijection β γ] : Bijection α γ where
   map := bg.map ∘ ab.map
   inv := ab.inv ∘ bg.inv
 
-instance {α : Type _} : Bijection α α where
-  map := id
-  inv := id
-
 @[always_inline]
-instance (priority := low) [Inhabited β] [bij : Bijection α β] : Inhabited α where
+instance (priority := low) [Inhabited β] [bij : BijectionC α β] : Inhabited α where
   default := bij.inv default
 
 end Bijection

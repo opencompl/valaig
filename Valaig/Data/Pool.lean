@@ -16,7 +16,7 @@ open Class
   `Pool α` is a memory pool data structure that allows storing, modifying, retrieving and freeing
   values referenced by unique `Nat` indices.
 -/
-structure Pool (α β : Type _) [Injection Nat α] where
+structure Pool (α β : Type _) [Injection α Nat] where
   values : Array β
   frees : Std.HashSet Nat
 

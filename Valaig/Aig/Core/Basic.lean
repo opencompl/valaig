@@ -12,7 +12,7 @@ import Valaig.ForLean.Iter
 public section
 open Valaig.Data (Pool)
 open Valaig.Data.Abstract (ExtMap)
-open Valaig.Data.Class (Bijection)
+open Valaig.Data.Class (BijectionC)
 
 namespace Valaig.Aig
 
@@ -78,7 +78,7 @@ deriving DecidableEq, Repr
 namespace InputIdx
 
 @[always_inline]
-instance : Bijection InputIdx Nat where
+instance : BijectionC InputIdx Nat where
   map := idx
   inv := ofIdx
 
@@ -96,7 +96,7 @@ deriving DecidableEq, Repr
 namespace LatchIdx
 
 @[always_inline]
-instance : Data.Class.Bijection LatchIdx Nat where
+instance : Data.Class.BijectionC LatchIdx Nat where
   map := idx
   inv := ofIdx
 

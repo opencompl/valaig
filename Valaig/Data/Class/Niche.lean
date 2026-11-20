@@ -11,7 +11,7 @@ namespace Valaig.Data.Class
   This allows optimizations where spare encoding space can be used for efficient representations
   of datatypes like Option.
 -/
-class Niche (α : Type _) (β : outParam (Type _)) extends Injection α β where
+class Niche (α : Type _) (β : outParam (Type _)) extends InjectionC α β where
   niche : β
   unreachable : niche ∉ toInjection.domain := by grind
 
@@ -30,17 +30,17 @@ instance (priority := low) : Niche α (Option α) where
 
 -- For types that can map to nat where we have no further info for the injection, we provide a
 -- basic instance of niche that bit shifts the Nat data left by 1, storing the niche in the lsb
-structure LsbStuff (α : Type _) [Injection α Nat] where
+structure LsbStuff (α : Type _) [InjectionC α Nat] where
   val : Nat
 deriving DecidableEq, Hashable
 
 @[always_inline]
-instance (priority := low + 1) [inj : Injection α Nat] : Niche α (LsbStuff α) where
+instance (priority := low + 1) [inj : InjectionC α Nat] : Niche α (LsbStuff α) where
   map a := ⟨inj.map a * 2⟩
   inv n h := inj.inv (n.val / 2)
   niche := ⟨1⟩
 
-instance [Injection α Nat] : Injection (LsbStuff α) Nat where
+instance [InjectionC α Nat] : Injection (LsbStuff α) Nat where
   map a := a.val
   inv n _ := ⟨n⟩
 
