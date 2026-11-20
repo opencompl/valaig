@@ -73,6 +73,10 @@ instance (priority := low) : Injection α (Option α) where
   map n := some n
   inv n h := n.get (by grind)
 
+instance [Inhabited α] : Injection Unit α where
+  map := default
+  inv _ _ := ()
+
 instance {n : Nat} : InjectionC (Fin n) Nat where
   map n := n
   inv n h := ⟨n, by grind⟩
