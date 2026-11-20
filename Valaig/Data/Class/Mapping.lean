@@ -1,5 +1,7 @@
 module
 
+public import Valaig.ForLean.Set
+
 public section
 namespace Valaig.Data.Class
 
@@ -36,6 +38,15 @@ theorem map_inj [inj : Injection α β] :
     Function.Injective inj.map := by
   have := inj.left_inv
   grind
+
+@[expose]
+def domain (inj : Injection α β) : Set β :=
+  .ofFn fun b => ∃ a, inj.map a = b
+
+@[simp, grind =]
+theorem mem_domain_iff [inj : Injection α β] (b : β) :
+    b ∈ inj.domain ↔ ∃ a, inj.map a = b := by
+  rfl
 
 @[instance_reducible]
 def trans {α β γ : Type _} [ab : Injection α β] [bg : Injection β γ] : Injection α γ where

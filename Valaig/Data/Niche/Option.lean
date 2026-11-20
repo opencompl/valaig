@@ -14,7 +14,7 @@ open Class
 structure Option {β : Type _} (α : Type _) [map : Niche α β] where
   ofRaw ::
     raw : β
-    h : raw = map.niche ∨ ∃ a, map.map a = raw := by grind
+    h : raw = map.niche ∨ raw ∈ map.domain := by grind
 
 namespace Option
 variable {α β : Type _} [map : Niche α β]
@@ -89,7 +89,7 @@ theorem unpack_none :
 @[simp, grind =]
 theorem unpack_some {val : α} :
     (some val).unpack = .some val := by
-  simp [unpack, some, get, isSome, none, -ext_iff_unpack]
+  grind [unpack, some, isSome, get, none, map.unreachable]
 
 @[simp, grind =]
 theorem isSome_eq {val : Option α} :

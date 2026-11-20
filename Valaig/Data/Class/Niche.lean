@@ -13,7 +13,7 @@ namespace Valaig.Data.Class
 -/
 class Niche (α : Type _) (β : outParam (Type _)) extends Injection α β where
   niche : β
-  unreachable : ∀ a, map a ≠ niche := by grind
+  unreachable : niche ∉ toInjection.domain := by grind
 
 namespace Niche
 variable {α β : Type _}
@@ -23,10 +23,26 @@ instance {n : Nat} : Niche (Fin n) Nat where
   niche := n
   unreachable := by simp; grind
 
-@[default_instance low]
-instance : Niche α (Option α) where
+@[always_inline]
+instance (priority := low) : Niche α (Option α) where
   niche := none
   unreachable := by simp
+
+-- For types that can map to nat where we have no further info for the injection, we provide a
+-- basic instance of niche that bit shifts the Nat data left by 1, storing the niche in the lsb
+structure LsbStuff (α : Type _) [Injection α Nat] where
+  val : Nat
+deriving DecidableEq, Hashable
+
+@[always_inline]
+instance (priority := low + 1) [inj : Injection α Nat] : Niche α (LsbStuff α) where
+  map a := ⟨inj.map a * 2⟩
+  inv n h := inj.inv (n.val / 2)
+  niche := ⟨1⟩
+
+instance [Injection α Nat] : Injection (LsbStuff α) Nat where
+  map a := a.val
+  inv n _ := ⟨n⟩
 
 end Niche
 
