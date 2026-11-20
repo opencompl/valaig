@@ -9,6 +9,8 @@ attribute [simp, grind] Function.Injective
 
 /--
   An invertible injection defines an executable injective function from α to β and its inverse.
+  This should generally be reserved for injections that are very cheap to execute, such as from
+  a single field structure to its field, as users assume mapping is fast.
 
   This allows datastructures to use a simpler type internally (such as Nat) while exposing
   a richer type on the API.
@@ -65,15 +67,22 @@ instance : Injection α (Option α) where
   map n := some n
   inv n h := n.get (by grind)
 
+-- TODO: It would be nice to make this for arbitrary β, but it causes inference order issues
+@[always_inline]
+instance (priority := low) [inj : Injection α Nat] : Hashable α where
+  hash a := hash (inj.map a)
+
 end Injection
 
 /--
   An invertible bijection defines an executable bijective function from α to β and its inverse.
+  This should generally be reserved for bijections that are very cheap to execute, such as from
+  a single field structure to its field, as users assume mapping is fast.
 
   This allows datastructures to use a simpler type internally (such as Nat) while exposing
   a richer type on the API.
 -/
-class Bijection (α β : Type _) where
+class Bijection (α : Type _) (β : outParam (Type _)) where
   map : α -> β
   inv : (b : β) -> α
 
@@ -115,10 +124,6 @@ instance [bij : Bijection β α] : Injection α β where
   map := bij.inv
   inv n h := bij.map n
 
-instance [bij : Bijection α β] : Bijection β α where
-  map := bij.inv
-  inv := bij.map
-
 @[instance_reducible]
 def trans {α β γ : Type _} [ab : Bijection α β] [bg : Bijection β γ] : Bijection α γ where
   map := bg.map ∘ ab.map
@@ -127,6 +132,10 @@ def trans {α β γ : Type _} [ab : Bijection α β] [bg : Bijection β γ] : Bi
 instance {α : Type _} : Bijection α α where
   map := id
   inv := id
+
+@[always_inline]
+instance (priority := low) [Inhabited β] [bij : Bijection α β] : Inhabited α where
+  default := bij.inv default
 
 end Bijection
 

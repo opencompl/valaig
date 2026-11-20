@@ -21,10 +21,7 @@ namespace Valaig.Aig
 -/
 structure Input where
   var : Var
-
-namespace Input
-deriving instance Hashable, DecidableEq, Repr, Inhabited for Input
-end Input
+deriving DecidableEq, Repr, Inhabited, Hashable
 
 /--
   We require the inputs we store in the array to only track non-constant indices.
@@ -48,10 +45,7 @@ structure Latch where
   var : Var
   next : Lit
   reset : Option Lit
-
-namespace Latch
-deriving instance Hashable, DecidableEq, Repr, Inhabited for Latch
-end Latch
+deriving DecidableEq, Repr, Inhabited, Hashable
 
 /--
   We require the inputs we store in the array to only track non-constant indices.
@@ -79,11 +73,9 @@ namespace Valaig.Aig
 structure InputIdx where
   ofIdx ::
     idx : Nat
+deriving DecidableEq, Repr
 
 namespace InputIdx
-deriving instance DecidableEq, Repr, Inhabited, BEq, ReflBEq, LawfulBEq for InputIdx
-instance : Hashable InputIdx where hash := (hash ·.idx)
-instance : LawfulHashable InputIdx where hash_eq := by simp
 
 @[always_inline]
 instance : Bijection InputIdx Nat where
@@ -99,11 +91,9 @@ end InputIdx
 structure LatchIdx where
   ofIdx ::
     idx : Nat
+deriving DecidableEq, Repr
 
 namespace LatchIdx
-deriving instance DecidableEq, Repr, Inhabited, BEq, ReflBEq, LawfulBEq for LatchIdx
-instance : Hashable LatchIdx where hash := (hash ·.idx)
-instance : LawfulHashable LatchIdx where hash_eq := by simp
 
 @[always_inline]
 instance : Data.Class.Bijection LatchIdx Nat where
@@ -120,10 +110,9 @@ end LatchIdx
 inductive LeafIdx where
 | input (idx : InputIdx)
 | latch (idx : LatchIdx)
+deriving DecidableEq, Repr, Inhabited, Hashable
 
 namespace LeafIdx
-deriving instance Hashable, DecidableEq, Repr, Inhabited, BEq, ReflBEq, LawfulBEq for LeafIdx
-instance : LawfulHashable LeafIdx where hash_eq := by simp
 
 @[always_inline]
 instance : Coe InputIdx LeafIdx where
@@ -140,10 +129,11 @@ end LeafIdx
   latches this requires a further lookup with `InputIdx.get` or `LatchIdx.get`.
 -/
 inductive Node where
-  | false
-  | input (idx : InputIdx)
-  | latch (idx : LatchIdx)
-  | and (lhs rhs : Lit)
+| false
+| input (idx : InputIdx)
+| latch (idx : LatchIdx)
+| and (lhs rhs : Lit)
+deriving DecidableEq, Repr, Inhabited, Hashable
 
 @[always_inline]
 instance : Coe InputIdx Node where
@@ -158,10 +148,6 @@ instance : Coe LeafIdx Node where
   coe
   | .input idx
   | .latch idx => idx
-
-namespace Node
-deriving instance Hashable, DecidableEq, Repr, Inhabited for Node
-end Node
 
 /--
   The generic representation of nodes in the Aig, including inputs, latches and

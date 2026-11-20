@@ -23,26 +23,20 @@ is for indexing into contiguous memory (`Array`s).
 structure Var where
   ofIdx ::
     idx : Nat
+deriving DecidableEq, Repr, Ord
 
 namespace Var
 variable {var : Var}
-
-@[always_inline]
-instance : Bijection Var Nat where
-  map := idx
-  inv := ofIdx
 
 @[simp]
 theorem ofIdx_idx :
     .ofIdx var.idx = var := by
   grind
 
-deriving instance DecidableEq, Repr, BEq, ReflBEq, LawfulBEq for Var
-
-instance : EquivBEq Var := by constructor
-
--- Instantiate these directly for inlining
-instance : Ord Var where compare := (compare ·.idx ·.idx)
+@[always_inline]
+instance : Bijection Var Nat where
+  map := idx
+  inv := ofIdx
 
 instance : LE Var where le := (·.idx ≤ ·.idx)
 instance : DecidableLE Var := fun a b =>
@@ -94,10 +88,6 @@ instance : Std.LawfulOrderMax Var := by
   apply Std.LawfulOrderMax.of_max_le_iff
   <;> rw [instMax, maxOfLe]
   <;> grind
-
--- Hash the inner value directly to avoid a mixHash use
-instance : Hashable Var where hash := (hash ·.idx)
-instance : LawfulHashable Var where hash_eq := by simp
 
 instance : @Data.Class.FinitePartialOrder Var (· < ·) where
   irrefl := by grind
@@ -159,6 +149,7 @@ containers, care should be taken to avoid relying on it whenever possible.
 structure Lit where
   ofIdx ::
     idx : Nat
+deriving DecidableEq, Repr, Ord
 
 namespace Lit
 variable {lit : Lit}
@@ -167,12 +158,6 @@ variable {lit : Lit}
 instance : Bijection Lit Nat where
   map := idx
   inv := ofIdx
-
-deriving instance DecidableEq, Repr, BEq, ReflBEq, LawfulBEq for Lit
-instance : EquivBEq Lit := by constructor
-
--- Instantiate these directly for inlining
-instance : Ord Lit where compare := (compare ·.idx ·.idx)
 
 instance : LE Lit where le := (·.idx ≤ ·.idx)
 instance : DecidableLE Lit := fun a b =>
@@ -231,10 +216,6 @@ instance : Std.LawfulOrderMax Lit := by
   <;> rw [instMax, maxOfLe]
   <;> grind
 
--- Hash the inner value directly to avoid a mixHash use
-instance : Hashable Lit where hash := (hash ·.idx)
-instance : LawfulHashable Lit where hash_eq := by simp
-
 /--
 Returns the variable referenced by a literal.
 -/
@@ -248,10 +229,7 @@ theorem idx_lt_of_var_lt {lit' : Lit} (lt : lit.var < lit'.var) :
     lit.idx < lit'.idx := by
   grind only [var, Var.lt_idx]
 
-grind_pattern idx_lt_of_var_lt => lit.idx, lit.var < lit'.var
-grind_pattern idx_lt_of_var_lt => lit'.idx, lit.var < lit'.var
-grind_pattern idx_lt_of_var_lt => lit.idx, lit.var ≥ lit'.var
-grind_pattern idx_lt_of_var_lt => lit'.idx, lit.var ≥ lit'.var
+grind_pattern idx_lt_of_var_lt => lit.idx, lit'.idx, lit.var < lit'.var
 
 /--
 Returns the whether the literal is inverted.
