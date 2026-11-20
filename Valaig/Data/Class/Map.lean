@@ -24,9 +24,8 @@ class Ext {α β : outParam (Type _)} (γ : Type _) [Map α β γ] where
 @[always_inline, simp, grind unfold]
 abbrev ext [e : Ext γ] := e.ext
 
-set_option synthInstance.checkSynthOrder false in
-instance [e : Ext γ] : Coe γ (Abstract.ExtMap α β) where
-  coe := e.ext
+instance [e : Ext γ] {val : γ} : CoeDep γ val (Abstract.ExtMap α β) where
+  coe := e.ext val
 
 /--
   A generalization of EmptyCollection that allows for a size hint.
