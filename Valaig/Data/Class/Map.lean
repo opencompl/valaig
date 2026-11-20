@@ -31,6 +31,10 @@ abbrev size [Ext γ] (s : γ) :=
 instance [e : Ext γ] {val : γ} : CoeDep γ val (Abstract.ExtMap α β) where
   coe := e.ext val
 
+@[simp]
+abbrev DecidableExt (γ : Type _) [Map α β γ] [Ext γ] :=
+  DecidableRel fun (m : γ) k => k ∈ ext m
+
 /--
   A generalization of EmptyCollection that allows for a size hint.
 -/
@@ -157,6 +161,11 @@ instance : Ext (Std.HashMap α β) where
 theorem ext_eq (s : Std.HashMap α β) :
     ext s = .ofHashMap s := by
   rfl
+
+@[always_inline]
+instance : DecidableExt (Std.HashMap α β) := by
+  simp only [DecidableExt, ext_eq]
+  infer_instance
 
 instance [LawfulBEq α] : LawfulCache α β (Std.HashMap α β) Membership.mem where
 

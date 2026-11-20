@@ -19,6 +19,11 @@ instance : Map.Ext (Array α) where
     size := a.size
   }
 
+@[always_inline]
+instance : Map.DecidableExt (Array α) := by
+  simp only [Map.DecidableExt, Map.ext, Map.Ext.ext]
+  infer_instance
+
 @[simp, grind =]
 theorem mem_ext (i : Nat) :
     i ∈ (Map.ext arr) ↔ i < arr.size := by

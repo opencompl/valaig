@@ -36,9 +36,12 @@ instance : Map α β (InjMap α β σ) where
 def size (map : InjMap α β σ) :=
   Map.size map.raw
 
-@[always_inline]
 instance : Membership α (InjMap α β σ) where
   mem map k := injk.map k ∈ Map.ext map.raw
+
+@[always_inline]
+instance {k : α} [Map.DecidableExt σ] : Decidable (k ∈ map) := by
+  infer_instance
 
 @[local simp, local grind =]
 theorem mem_iff (k : α) :
@@ -52,12 +55,16 @@ instance : Map.Ext (InjMap α β σ) where
     size := map.size
   }
 
+@[always_inline]
+instance [Map.DecidableExt σ] : Map.DecidableExt (InjMap α β σ) := by
+  infer_instance
+
 @[simp, grind =]
 theorem mem_ext (k : α) :
     k ∈ Map.ext map ↔ k ∈ map := by
   rfl
 
-@[simp, grind =]
+@[local simp, local grind =]
 theorem getElem_ext {k : α} (h : (Map.ext map).valid k) :
     (Map.ext map)[k]'h = injv.inv ((Map.ext map.raw)[injk.map k]'h) := by
   rfl

@@ -7,8 +7,6 @@ import Valaig.ForLean.Function
 public section
 namespace Valaig.Data.Abstract
 
-open Classical
-
 /--
   ExtMap is a noncomputable extensional view of HashMap style datastructures with a validity
   predicate, map for valid keys and a size. It is useful for proofs by allowing to abstract away
@@ -22,6 +20,8 @@ structure ExtMap (α β : Type _) where
 
 namespace ExtMap
 variable {α β : Type _} {map : ExtMap α β} {key : α} {value : β}
+section classical
+open Classical
 
 @[ext (iff := false), grind ext]
 theorem ext' (a b : ExtMap α β)
@@ -38,7 +38,6 @@ theorem ext' (a b : ExtMap α β)
       <;> grind
   · grind
 
-@[always_inline]
 instance : Membership α (ExtMap α β) where
   mem map key := map.valid key
 
@@ -46,6 +45,10 @@ instance : Membership α (ExtMap α β) where
 theorem valid_iff :
     map.valid key ↔ key ∈ map := by
   rfl
+
+@[always_inline]
+instance {m : ExtMap α β} {k : α} [Decidable (m.valid k)] : Decidable (k ∈ m) := by
+  infer_instance
 
 @[always_inline]
 instance : GetElem (ExtMap α β) α β (fun map key => key ∈ map) where
@@ -450,6 +453,8 @@ theorem mapVal_move {old new : α} mem notmem:
 
 end mapVal
 
+end classical
+
 @[always_inline, expose, specialize map]
 def ofHashMap [BEq α] [Hashable α] (map : Std.HashMap α β) : ExtMap α β :=
   .mk
@@ -474,6 +479,11 @@ theorem getElem_ofHashMap (mem : key ∈ ofHashMap map) :
 theorem size_ofHashMap :
     (ofHashMap map).size = map.size := by
   rfl
+
+@[always_inline]
+instance : Decidable (key ∈ ofHashMap map) := by
+  rw [mem_ofHashMap]
+  infer_instance
 
 @[simp, grind =]
 theorem ofHashMap_emptyWithCapacity {n : Nat} :
