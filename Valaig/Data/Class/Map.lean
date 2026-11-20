@@ -37,8 +37,8 @@ class Empty (γ : Type _) where
 @[always_inline, simp, grind unfold]
 abbrev empty [e : Empty γ] (size : Nat := 1) := e.empty size
 
-@[default_instance low, always_inline]
-instance {γ : Type _} [EmptyCollection γ] : Empty γ where
+@[always_inline]
+instance (priority := low) {γ : Type _} [EmptyCollection γ] : Empty γ where
   empty _ := EmptyCollection.emptyCollection
 
 class LawfulEmpty {α β : outParam (Type _)} (γ : Type _) [Map α β γ] [Ext γ] [Empty γ] where
@@ -102,8 +102,8 @@ class LawfulInsertD {α β : outParam (Type _)} (γ : Type _) [Map α β γ] [Ex
       (Ext.ext (InsertD.insertD s a b d))[a']'h =
         if a = a' then b else (Ext.ext s)[a']?.getD d := by grind
 
-@[default_instance low, always_inline]
-instance [Insert γ] : InsertD γ where
+@[always_inline]
+instance (priority := low) [Insert γ] : InsertD γ where
   insertD s a b _ := Insert.insert s a b
 
 @[simp, grind =]
