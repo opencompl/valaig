@@ -24,6 +24,10 @@ class Ext {α β : outParam (Type _)} (γ : Type _) [Map α β γ] where
 @[always_inline, simp, grind unfold]
 abbrev ext [e : Ext γ] := e.ext
 
+@[always_inline, simp, grind unfold]
+abbrev size [Ext γ] (s : γ) :=
+  (ext s).size
+
 instance [e : Ext γ] {val : γ} : CoeDep γ val (Abstract.ExtMap α β) where
   coe := e.ext val
 
@@ -90,7 +94,7 @@ abbrev insertD [i : InsertD γ] (map : γ) (key : α) (val default : β) :=
 open Classical in
 class LawfulInsertD {α β : outParam (Type _)} (γ : Type _) [Map α β γ] [Ext γ] [InsertD γ] where
   size_insertD :
-    ∀ (s : γ) a b d, (Ext.ext (InsertD.insertD s a b d)).size ≥ (Ext.ext s).size := by grind
+    ∀ (s : γ) a b d, size (InsertD.insertD s a b d) ≥ size s := by grind
   valid_insertD :
     ∀ (s : γ) a b d a',
       (Ext.ext s).valid a' → (Ext.ext (InsertD.insertD s a b d)).valid a' := by grind

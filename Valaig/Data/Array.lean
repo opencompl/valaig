@@ -1,6 +1,7 @@
 module
 
 public import Valaig.Data.Class.Map
+public import Valaig.Data.InjMap
 
 public section
 namespace Valaig.Data.Array
@@ -66,7 +67,6 @@ theorem getElem_growTo {idx : Nat} h :
     (growTo arr size val)[idx]'h = arr[idx]?.getD val := by
   grind [growTo]
 
-
 end growTo
 
 /--
@@ -111,5 +111,12 @@ instance : Map.LawfulInsertD (Array α) where
     grind
 
 end insertD
+
+/--
+  A wrapper around `Array` that allows arbitrary types to be used as the key as long as they
+  have an injection to `Nat`.
+-/
+abbrev ArrayMap (α β : Type _) [Class.Injection α Nat] : Type _ :=
+  InjKeyMap α (Array β)
 
 end Valaig.Data.Array
