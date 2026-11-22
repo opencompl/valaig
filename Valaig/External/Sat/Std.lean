@@ -71,7 +71,7 @@ public section
 
 open Data Memo in
 def toStd (aig : WFAig) (reset : Bool) (entry : Lit) (valid : entry.validIn aig := by grind) : Std.Sat.AIG.Entrypoint LeafIdx :=
-  let w := dfsHashWalker (toStd.walker aig reset)
+  let w := dfsArrayWalker (toStd.walker aig reset)
   let s := w.new .empty
   let (eq:=_) (s', lit) := w.visit s entry.var
   (w.state s').entrypoint (entry.mapTo lit) (by have := w.valInv; grind)

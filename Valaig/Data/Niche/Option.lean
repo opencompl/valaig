@@ -58,6 +58,10 @@ variable [DecidableEq β]
 def isSome (val : Option α) : Bool :=
   val ≠ none
 
+theorem isSome_eq_ne_none {val : Option α} :
+    val.isSome = decide (val ≠ none) := by
+  rfl
+
 @[always_inline]
 def get (val : Option α) (h : val.isSome := by grind) : α :=
   niche.inv val.raw (by grind [isSome])

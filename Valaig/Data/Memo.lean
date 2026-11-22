@@ -2,11 +2,11 @@ module
 
 public import Std.Data.HashMap
 public import Valaig.Data.Class.FiniteOrder
-public import Valaig.Data.Class.Nullable
 public import Valaig.Data.Class.Map
 public import Valaig.ForLean.Prod
 public import Valaig.Data.Refs
 public import Valaig.Data.Abstract.ExtMap
+public import Valaig.Data.ArrayMap
 import Valaig.ForLean.Array
 
 public section
@@ -740,7 +740,7 @@ def visit (s : DFSWalker visitor cache) (root : α) (hroot : ki root := by grind
   | none =>
     let s := State.new s root hroot |>.walk
     let walker := s.toDFSWalker
-    ⟨walker, walker.cache[root]?.get <| by simp [LawfulGetElem.valid_iff, walker, s, State.new]⟩
+    ⟨walker, walker.cache[root]?.get <| by simp [←LawfulGetElem.mem_ext, walker, s, State.new]⟩
 
 @[always_inline, specialize]
 instance instWalker : WFWalker visitor (DFSWalker visitor cache) where
@@ -767,17 +767,24 @@ instance instWalker : WFWalker visitor (DFSWalker visitor cache) where
 end DFSWalker
 
 set_option warn.classDefReducibility false in
-@[always_inline, specialize visitor cache]
+@[always_inline, specialize]
 def dfsWalker (visitor : Visitor vi lt) [Class.FinitePartialOrder lt] [WFVisitor visitor] (cache : Type) {valid}
       [Class.Map.Cache α β cache valid] [Class.Map.LawfulCache α β cache valid] :
     WFWalker visitor (DFSWalker visitor cache) :=
   DFSWalker.instWalker
 
 set_option warn.classDefReducibility false in
-@[always_inline, specialize visitor]
+@[always_inline, specialize]
 def dfsHashWalker [BEq α] [LawfulBEq α] [Hashable α] (visitor : Visitor vi lt)
       [Class.FinitePartialOrder lt] [WFVisitor visitor] :
     WFWalker visitor (DFSWalker visitor (Std.HashMap α β)) :=
+  DFSWalker.instWalker
+
+set_option warn.classDefReducibility false in
+@[always_inline, specialize]
+def dfsArrayWalker {γ : Type _} [DecidableEq γ] [Class.Injection α Nat] [Class.Niche β γ]
+    (visitor : Visitor vi lt) [Class.FinitePartialOrder lt] [WFVisitor visitor] :
+    WFWalker visitor (DFSWalker visitor (Data.ArrayNicheMap α β)) :=
   DFSWalker.instWalker
 
 end Valaig.Data.Memo

@@ -254,7 +254,7 @@ theorem mono_insert (unused : key ∉ map) :
   constructor <;> grind
 
 @[simp, grind =]
-theorem insert_eq_push  (new : key ∉ map) :
+theorem insert_eq_push (new : key ∉ map) :
     map.insert key value = map.push key value := by
   unfold insert push
   grind

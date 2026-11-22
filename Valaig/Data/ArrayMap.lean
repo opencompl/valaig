@@ -2,11 +2,12 @@ module
 
 public import Valaig.Data.Class.Map
 public import Valaig.Data.InjMap
+public import Valaig.Data.Niche.Map
 
 public section
 namespace Valaig.Data.Array
 
-open Class (Map)
+open Class
 
 variable {α : Type _} {arr : Array α}
 
@@ -85,11 +86,10 @@ end growTo
 def insertD (arr : Array α) (idx : Nat) (val default : α) : Array α :=
   if _ : idx < arr.size then
     arr.set idx val
+  else if _ : idx = arr.size then
+    arr.push val
   else
     (growTo arr idx default).push val
-
-instance : Map.InsertD (Array α) where
-  insertD := insertD
 
 section insertD
 variable {idx : Nat} {val default : α}
@@ -105,15 +105,15 @@ theorem getElem_insertD {idx' : Nat} h :
       if idx = idx' then val else arr[idx]?.getD default := by
   grind [insertD]
 
+instance : Map.InsertD (Array α) where
+  insertD := insertD
+
 @[simp, grind =]
 theorem map_insertD_eq :
     Map.insertD arr idx val default = insertD arr idx val default := by
   rfl
 
 instance : Map.LawfulInsertD (Array α) where
-  getElem_insertD := by
-    classical
-    grind
 
 end insertD
 
@@ -127,6 +127,8 @@ theorem keys_eq (arr : Array α) :
 
 instance : Map.LawfulKeys (Array α) where
 
+end Array
+
 /--
   A wrapper around `Array` that allows arbitrary types to be used as the key as long as they
   have an injection to `Nat`.
@@ -134,4 +136,12 @@ instance : Map.LawfulKeys (Array α) where
 abbrev ArrayMap (α β : Type _) [Class.Injection α Nat] : Type _ :=
   InjKeyMap α (Array β)
 
-end Valaig.Data.Array
+/--
+  A wrapper around `Array` that allows treating it like a map from key to value as long as
+  there is a niche value for the key that can be used as a tombstone and an injection
+  from the key to `Nat`.
+-/
+abbrev ArrayNicheMap (α β : Type _) {γ : Type _} [DecidableEq γ] [Class.Injection α Nat] [Class.Niche β γ] : Type _ :=
+  InjKeyMap α (Niche.Map β (Array _))
+
+end Valaig.Data

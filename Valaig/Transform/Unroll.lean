@@ -122,7 +122,7 @@ def unroll (aig : WFAig) (entry : Var) (valid : entry.validIn aig := by grind) :
 where
   @[always_inline]
   go :=
-    let w := dfsHashWalker (unroll.walker aig)
+    let w := dfsArrayWalker (unroll.walker aig)
     let s := w.new {}
     let (eq:=_) (s', lit) := w.visit s entry
     (w.state s', lit)

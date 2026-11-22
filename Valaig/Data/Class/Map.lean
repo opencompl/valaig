@@ -2,6 +2,7 @@ module
 
 public import Valaig.Data.Abstract.ExtMap
 public import Std.Data.HashMap
+import Valaig.ForLean.List
 
 public section
 namespace Valaig.Data.Class
@@ -21,20 +22,18 @@ variable {α β γ : Type _} [Map α β γ]
 class Ext {α β : outParam (Type _)} (γ : Type _) [Map α β γ] where
   ext : γ -> Abstract.ExtMap α β
 
-@[always_inline, simp, grind unfold]
-abbrev ext [e : Ext γ] : γ -> Abstract.ExtMap α β :=
-  e.ext
-
-@[always_inline, simp, grind unfold]
-abbrev size [Ext γ] (s : γ) : Nat :=
-  (ext s).size
-
 instance [e : Ext γ] {val : γ} : CoeDep γ val (Abstract.ExtMap α β) where
   coe := e.ext val
 
 @[simp]
 abbrev DecidableExt (γ : Type _) [Map α β γ] [Ext γ] :=
-  DecidableRel fun (m : γ) k => k ∈ ext m
+  DecidableRel fun (m : γ) k => k ∈ Ext.ext m
+
+@[always_inline, simp, grind unfold]
+abbrev Ext.size [Ext γ] (s : γ) : Nat :=
+  (ext s).size
+
+export Ext (ext size)
 
 /--
   A generalization of EmptyCollection that allows for a size hint.
@@ -42,9 +41,7 @@ abbrev DecidableExt (γ : Type _) [Map α β γ] [Ext γ] :=
 class Empty (γ : Type _) where
   empty (size : Nat := 1) : γ
 
-@[always_inline, simp, grind unfold]
-abbrev empty [e : Empty γ] (size : Nat := 1) : γ :=
-  e.empty size
+export Empty (empty)
 
 @[always_inline]
 instance (priority := low) {γ : Type _} [EmptyCollection γ] : Empty γ where
@@ -57,18 +54,10 @@ attribute [simp, grind =] LawfulEmpty.ext_empty
 
 class LawfulGetElem {α β : outParam (Type _)} (γ : (Type _)) {valid : outParam (γ -> α -> Prop)}
     [Map α β γ] [Ext γ] [GetElem γ α β valid] where
-  getElem_ext : ∀ (a : α) (s : γ) h, ∃ h', s[a]'h = (ext s)[a]'h' := by grind
-  valid_iff_ext : ∀ a s, valid s a ↔ a ∈ ext s := by grind
+  mem_ext : ∀ a s, a ∈ ext s ↔ valid s a := by grind
+  getElem_ext : ∀ (a : α) (s : γ) h, s[a]'h = (ext s)[a] := by grind
 
-@[grind =_]
-theorem LawfulGetElem.valid_iff {valid} [Ext γ] [GetElem γ α β valid] [LawfulGetElem γ] s a :
-    valid s a ↔ a ∈ Ext.ext s := by
-  grind [LawfulGetElem.valid_iff_ext]
-
-@[simp, grind =]
-theorem LawfulGetElem.getElem_eq {valid} [Ext γ] [GetElem γ α β valid] [LawfulGetElem γ] (s : γ) (a : α) h :
-    s[a]'h = (ext s)[a] := by
-  grind [LawfulGetElem.getElem_ext]
+attribute [simp, grind =] LawfulGetElem.mem_ext LawfulGetElem.getElem_ext
 
 /--
   The map supports an insert operation that does not change any other keys.
@@ -76,9 +65,7 @@ theorem LawfulGetElem.getElem_eq {valid} [Ext γ] [GetElem γ α β valid] [Lawf
 class Insert {α β : outParam (Type _)} (γ : Type _) [Map α β γ] where
   insert : γ -> α -> β -> γ
 
-@[always_inline, simp, grind unfold]
-abbrev insert [i : Insert γ] (map : γ) (key : α) (val : β) : γ :=
-  i.insert map key val
+export Insert (insert)
 
 class LawfulInsert {α β : outParam (Type _)} (γ : Type _) [Map α β γ] [Ext γ] [Insert γ] where
   ext_insert : ∀ (s : γ) a b, ext (insert s a b) = (ext s).insert a b := by grind
@@ -93,37 +80,34 @@ attribute [simp, grind =] LawfulInsert.ext_insert
 class InsertD {α β : outParam (Type _)} (γ : Type _) [Map α β γ] where
   insertD : γ -> α -> (val : β) -> (default : β) -> γ
 
-@[always_inline, simp, grind unfold]
-abbrev insertD [i : InsertD γ] (map : γ) (key : α) (val default : β) : γ :=
-  i.insertD map key val default
+export InsertD (insertD)
 
 open Classical in
 class LawfulInsertD {α β : outParam (Type _)} (γ : Type _) [Map α β γ] [Ext γ] [InsertD γ] where
-  size_insertD :
-    ∀ (s : γ) a b d, size (InsertD.insertD s a b d) ≥ size s := by grind
-  valid_insertD :
-    ∀ (s : γ) a b d a',
-      (Ext.ext s).valid a' → (Ext.ext (InsertD.insertD s a b d)).valid a' := by grind
-  valid_insertD_self :
-    ∀ (s : γ) a b d, (Ext.ext (InsertD.insertD s a b d)).valid a := by grind
-  getElem_insertD :
-    ∀ (s : γ) a b d (a' : α) h,
-      (Ext.ext (InsertD.insertD s a b d))[a']'h =
-        if a = a' then b else (Ext.ext s)[a']?.getD d := by grind
+  size_insertD (s : γ) k v d : size (insertD s k v d) ≥ size s := by grind
+  valid_insertD (s : γ) k v d k' : k' ∈ ext s → k' ∈ ext (insertD s k v d) := by grind
+  valid_insertD_self (s : γ) k v d : k ∈ ext (insertD s k v d) := by grind
+  getElem_insertD (s : γ) k v d (k' : α) h :
+      (ext (insertD s k v d))[k']'h =
+        if h : k' ∈ (ext s).insert k v then
+          ((ext s).insert k v)[k']'h
+        else
+          d := by grind
+
+grind_pattern LawfulInsertD.size_insertD => size (InsertD.insertD s k v d)
+attribute [simp, grind .] LawfulInsertD.valid_insertD LawfulInsertD.valid_insertD_self
+attribute [simp, grind =] LawfulInsertD.getElem_insertD
 
 @[always_inline]
 instance (priority := low) [Insert γ] : InsertD γ where
-  insertD s a b _ := Insert.insert s a b
+  insertD s a b _ := insert s a b
 
 @[simp, grind =]
 theorem insertInsertDOfInsert_eq [Insert γ] {s : γ} {a : α} {b d : β} :
-    InsertD.insertD s a b d = Insert.insert s a b := by
+    insertD s a b d = insert s a b := by
   rfl
 
 instance [Insert γ] [Ext γ] [LawfulInsert γ] : LawfulInsertD γ where
-  getElem_insertD := by
-    classical
-    grind
 
 /--
   Returns a list of the keys valid in the datastructure, useful mainly for reasoning about
@@ -131,6 +115,8 @@ instance [Insert γ] [Ext γ] [LawfulInsert γ] : LawfulInsertD γ where
 -/
 class Keys {α β : outParam (Type _)} (γ : Type _) [Map α β γ] where
   keys : γ -> List α
+
+export Keys (keys)
 
 class LawfulKeys {α β : outParam (Type _)} (γ : Type _) [Map α β γ] [Ext γ] [Keys γ] where
   length_keys (s : γ) : (Keys.keys s).length = size s := by grind
@@ -140,9 +126,87 @@ class LawfulKeys {α β : outParam (Type _)} (γ : Type _) [Map α β γ] [Ext �
 attribute [simp, grind =] LawfulKeys.mem_keys LawfulKeys.length_keys
 attribute [simp, grind .] LawfulKeys.nodup_keys
 
-@[always_inline, simp, grind unfold]
-abbrev keys [k : Keys γ] (map : γ) : List α :=
-  k.keys map
+section keys
+variable [Keys γ] [Ext γ] [lk : LawfulKeys γ] {map : γ}
+
+@[simp, grind =]
+theorem keys_empty [e : Empty γ] [LawfulEmpty γ] {n : Nat} :
+    keys (e.empty n) = [] := by
+  simp [List.eq_nil_iff_length_eq_zero]
+
+variable [DecidableEq α]
+
+theorem keys_insert [Insert γ] [LawfulInsert γ] {key : α} {val : β} :
+    (keys (insert map key val)).Perm <|
+      if key ∈ keys map then
+        keys map
+      else
+        key :: (keys map) := by
+  rw [List.perm_ext_iff_of_nodup]
+  <;> grind
+
+variable [DecidableEq β] [DecidableExt γ]
+
+theorem filter_keys_insertD [InsertD γ] [LawfulInsertD γ] {key : α} {val default : β} :
+    ((keys (insertD map key val default)).filter
+          (∃ h, (ext (insertD map key val default))[·]'h ≠ default)).Perm <|
+      if key ∈ keys map then
+        (keys map).filter
+          (∃ h, (ext (insertD map key val default))[·]'h ≠ default)
+      else
+        (key :: keys map).filter
+          (∃ h, (ext (insertD map key val default))[·]'h ≠ default) := by
+  rw [List.perm_ext_iff_of_nodup]
+  <;> grind
+
+theorem countP_keys_insertD [InsertD γ] [LawfulInsertD γ] (map : γ) (key : α) (val default : β) :
+    (keys (insertD map key val default)).countP
+        (∃ h, (ext (insertD map key val default))[·]'h ≠ default) =
+      if key ∈ keys map then
+        (keys map).countP
+          (∃ h, (ext (insertD map key val default))[·]'h ≠ default)
+      else
+        (key :: keys map).countP
+          (∃ h, (ext (insertD map key val default))[·]'h ≠ default) := by
+    simp only [List.countP_eq_length_filter]
+    split
+    <;> apply List.Perm.length_eq
+    <;> grind [filter_keys_insertD]
+
+theorem countP_keys_insertD' [InsertD γ] [LawfulInsertD γ] (map : γ) (key : α) (val default : β)
+      (hval : val ≠ default) :
+    (keys (insertD map key val default)).countP
+        (∃ h, (ext (insertD map key val default))[·]'h ≠ default) =
+      if h : key ∈ keys map then
+        if (ext map)[key] ≠ default then
+          (keys map).countP (∃ h, (ext map)[·]'h ≠ default)
+        else
+          (keys map).countP (∃ h, (ext map)[·]'h ≠ default) + 1
+      else
+        (keys map).countP (∃ h, (ext map)[·]'h ≠ default) + 1 := by
+    split
+    next h =>
+      simp only [countP_keys_insertD, h, ↓reduceIte]
+      split
+      · apply List.countP_congr; grind
+      next hopt =>
+        have := List.filter_append_perm (· ≠ key) (Keys.keys map)
+        simp only [←@List.Perm.countP_eq (s := this), List.countP_append, Nat.add_assoc]
+        congr 1
+        · apply List.countP_congr
+          simp only [LawfulInsertD.getElem_insertD]
+          grind
+        · simp only [List.countP_eq_length_filter, decide_not, Bool.not_not, List.filter_eq]
+          simp only [List.Nodup.count (lk.nodup_keys map), h, ↓reduceIte, List.replicate_one]
+          simp only [List.filter_cons, List.filter_nil]
+          simp [hval, hopt]
+    next h =>
+      simp only [countP_keys_insertD, h, ↓reduceIte]
+      rw [List.countP_cons_of_pos (by simp [hval]), Nat.add_right_cancel_iff]
+      apply List.countP_congr
+      grind
+
+end keys
 
 class Cache (α β : outParam (Type _)) (γ : Type _) (valid : outParam (γ -> α -> Prop)) extends
   Map α β γ, Empty γ, GetElem? γ α β valid, Insert γ
