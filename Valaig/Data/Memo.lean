@@ -64,7 +64,7 @@ theorem respects_get {p : (a : α) -> ki a -> β -> Prop} {s : σ}
     p k hki ((query s k hki hlt).get h) := by
   grind [respects]
 
-@[always_inline, specialize query]
+@[always_inline, specialize]
 def mapVal (query : Query σ β ki lt root) (f : β -> γ) : Query σ γ ki lt root :=
   fun s a hki lt =>
     (query s a hki lt).map f
@@ -97,7 +97,7 @@ theorem respects_enqueue {enqueue : Enqueue query}
     query.respects p (enqueue s a hki hlt heq) ↔ query.respects p s := by
   grind
 
-@[always_inline, specialize enq]
+@[always_inline, specialize]
 def mapVal (enq : Enqueue query) (f : β -> γ) : Enqueue (query.mapVal f) :=
   fun s a hki lt hq =>
     ⟨enq s a hki lt (by simp_all), by grind⟩
@@ -245,7 +245,7 @@ theorem value?_bind {a : ActionM hsi vi enq δ} {b : δ -> ActionM hsi vi enq γ
   Try to lookup a single value from the cache, enqueuing it to be processed before returning
   to this node if it is not found.
 -/
-@[always_inline, specialize query enq]
+@[always_inline, specialize]
 def get (a : α) (hki : ki a := by grind) (hlt : lt a root := by grind) : ActionM hsi vi enq { val : β // vi hsi a hki val } :=
   fun s hvi =>
     match _ : query s a hki hlt with
@@ -260,7 +260,7 @@ theorem value?_get {a : α} (hki : ki a) (hlt : lt a root) :
   next heq => simp [heq, value?]
   next heq => simp [heq, value?]
 
-@[always_inline, specialize query enq]
+@[always_inline, specialize]
 def get2 (a b : α) (hkia : ki a := by grind) (hkib : ki b := by grind)
     (hlta : lt a root := by grind) (hltb : lt b root := by grind) :
     ActionM hsi vi enq ({ val : β // vi hsi a hkia val } × { val : β // vi hsi b hkib val }) :=
@@ -406,12 +406,12 @@ structure LookupState (cache : Type) {valid : cache -> α -> Prop} [Cache α β 
 
 namespace LookupState
 
-@[always_inline, specialize cache α β]
+@[always_inline, specialize]
 abbrev query (cache : Type) ki lt (root : α) {valid} [Cache α β cache valid] : Query (LookupState cache) β ki lt root :=
   fun s idx _ _ =>
     s.cache[idx]?
 
-@[always_inline, specialize cache α β]
+@[always_inline, specialize]
 abbrev enqueue (cache : Type) ki lt root {valid} [Cache α β cache valid] : Enqueue (query cache ki lt root) :=
   fun s key _ _ _ =>
     ⟨{ s with stack := s.stack.push key }, by grind⟩
@@ -465,7 +465,7 @@ structure State (visitor : Visitor vi lt) [fin : Class.FinitePartialOrder lt] (c
 
 instance [Ext cache] : Class.Map α β (DFSWalker visitor cache) where
 
-@[always_inline, specialize cache]
+@[always_inline, specialize]
 instance [Ext cache] : Ext (DFSWalker visitor cache) where
   ext s := s.cache
 
@@ -502,7 +502,7 @@ noncomputable def measure (s : State visitor cache root) : Nat × Nat × Nat :=
     fin.measure (s.stack.back?.getD root)
   )
 
-@[always_inline, specialize visitor cache visit]
+@[always_inline, specialize]
 def visit (s : State visitor cache root) (n : α) (visit : Visit cache)
     (h : s.stack.back? = n := by grind) (hvisit : visit = (visitor · · (hroot := ·) (hsi := ·)) := by grind) :
     State visitor cache root :=
@@ -579,7 +579,7 @@ theorem ext_mono_visit {n : α} (hmem : n ∉ ext s.cache) {visit h hvisit} :
     ext s.cache  ≤ (s.visit n visit h hvisit).cache := by
   fun_cases visit <;> grind
 
-@[always_inline, specialize visitor cache visit]
+@[always_inline, specialize]
 def step (s : State visitor cache root) (n : α) (visit : Visit cache)
     (h : s.stack.back? = n := by grind) (hvisit : visit = (visitor · · (hroot := ·) (hsi := ·)) := by grind) :
     State visitor cache root :=
@@ -622,7 +622,7 @@ theorem map_mono_step {n : α} {visit h hvisit} :
     ext s.cache ≤ (s.step n visit h hvisit).cache := by
   fun_cases step <;> grind
 
-@[always_inline, specialize visitor cache]
+@[always_inline, specialize]
 private def walk.rebuildDFSWalker (walker : DFSWalker visitor cache)
     (cache' : cache) (usr : μ)
     (hcache : walker.cache = cache' := by grind)
@@ -641,7 +641,7 @@ private theorem walk.rebuildDFSWalker_eq (walker : DFSWalker visitor cache) cach
   simp [rebuildDFSWalker, ←hcache, ←husr]
 
 open walk in
-@[always_inline, specialize visitor cache]
+@[always_inline, specialize]
 private def walk.rebuildState (s : State visitor cache root)
     (cache' : cache) (usr : μ) (stack : Array α)
     (hcache : s.cache = cache' := by grind)
@@ -661,13 +661,13 @@ private theorem walk.rebuildState_eq (s : State visitor cache root)
     rebuildState s cache' usr stack hcache husr hstack = s := by
   simp [rebuildState, ←hcache, ←husr, ←hstack]
 
-@[always_inline, specialize visitor cache]
+@[always_inline, specialize]
 private def walk.walkSpec (s : State visitor cache root) (visit : Visit cache)
     (hvisit : visit = (visitor · · (hroot := ·) (hsi := ·)) := by grind) :
     State visitor cache root :=
   go s s.cache s.usr s.stack
 where
-  @[specialize visitor cache visit]
+  @[specialize]
   go (s : State visitor cache root)
       (cache' : cache) (usr : μ) (stack : Array α)
       (hcache : s.cache = cache' := by grind)
@@ -688,7 +688,7 @@ open walk in
   which when combined with liberal inlining allows the whole loop to be inlined into one loop
   without boxing.
 -/
-@[always_inline, specialize visitor cache]
+@[always_inline, specialize]
 private def walk (s : State visitor cache root) : State visitor cache root :=
   walk.walkSpec s (visitor · · (hroot := ·) (hsi := ·))
 
@@ -732,7 +732,7 @@ end State
 variable [LawfulCache α β cache valid]
 variable [Class.FinitePartialOrder lt] [wf : WFVisitor visitor]
 
-@[always_inline, specialize visitor cache]
+@[always_inline, specialize]
 def visit (s : DFSWalker visitor cache) (root : α) (hroot : ki root := by grind) :
     DFSWalker visitor cache × β :=
   match s.cache[root]? with
@@ -742,7 +742,7 @@ def visit (s : DFSWalker visitor cache) (root : α) (hroot : ki root := by grind
     let walker := s.toDFSWalker
     ⟨walker, walker.cache[root]?.get <| by simp [LawfulGetElem.valid_iff, walker, s, State.new]⟩
 
-@[always_inline, specialize visitor cache]
+@[always_inline, specialize]
 instance instWalker : WFWalker visitor (DFSWalker visitor cache) where
   new usr hsi := { cache := Empty.empty, usr, hsi, hvi := by simp }
   state := (·.usr)
