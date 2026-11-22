@@ -344,7 +344,9 @@ grind_pattern validIn_of_mem_tfi_WF => var ∈ aig.TFI root reset, var.validIn a
 @[simp]
 theorem validIn_of_mem_sfi_WF (mem : var ∈ aig.SFI root reset) :
     var.validIn aig := by
-  induction mem <;> grind
+  induction mem
+  · grind
+  · simp_all; grind
 
 grind_pattern validIn_of_mem_sfi_WF => var ∈ aig.SFI root reset, var.validIn aig, aig.WF
 

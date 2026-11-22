@@ -126,8 +126,9 @@ private theorem mapMem.go.getElem {j : Nat} (h : j < xs'.size) :
     · simp only
       unfold go
       rw [@motive (xs' := step xs' i f (by grind only))]
-      · grind [step]
-      · grind [step.size_eq]
+      · simp [step]
+        grind
+      · grind
       · grind [mapMem.step.eq_above]
       · grind [step.size_eq]
       · grind
