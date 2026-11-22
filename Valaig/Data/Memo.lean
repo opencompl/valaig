@@ -136,16 +136,16 @@ variable {query : Query σ β ki lt root} {enq : Enqueue query}
   A valid memo action either produces a value without modifying the state, or enqueues indices
   onto the walker state.
 -/
-inductive Action (usr : μ) (enq : Enqueue query) (γ : Type) : σ -> σ -> Type
-| pure {s s'} (val : γ) (heq : s' = s := by grind) : Action usr enq γ s s'
-| enqueued {s s'} (usr' : μ) (heq : usr' = usr := by grind) (h : enq.reach s s' := by grind) : Action usr enq γ s s'
+inductive Action (usr : μ) (enq : Enqueue query) (s s' : σ) (γ : Type) : Type
+| pure (val : γ) (heq : s' = s := by grind) : Action usr enq s s' γ
+| enqueued (usr' : μ) (heq : usr' = usr := by grind) (h : enq.reach s s' := by grind) : Action usr enq s s' γ
 
 variable {hsi : si usr} {s s' : σ}
 
 namespace Action
 
 @[always_inline]
-def mapVal {f : β -> δ} : (action : Action usr (enq.mapVal f) γ s s') -> Action usr enq γ s s'
+def mapVal {f : β -> δ} : (action : Action usr (enq.mapVal f) s s' γ) -> Action usr enq s s' γ
 |.pure val heq => .pure val heq
 | .enqueued usr' heq h => .enqueued usr' heq <| by
   induction h with
@@ -158,7 +158,7 @@ end Action
 structure ActionState (hsi : si usr) (vi : ValInv ki si β) (enq : Enqueue query) (s : σ) (γ : Type) where
   state : σ
   hvi : query.respects (vi hsi) state
-  action : Action usr enq γ s state
+  action : Action usr enq s state γ
 
 @[expose, implicit_reducible]
 def ActionM (hsi : si usr) (vi : ValInv ki si β) (enq : Enqueue query) (γ : Type) :=
