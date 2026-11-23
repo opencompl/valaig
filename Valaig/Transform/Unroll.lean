@@ -58,9 +58,9 @@ def walker (old : WFAig) : (walker.info old).visitor :=
 instance instWF {old : WFAig} : Data.Memo.WFVisitor (walker old) where
   stateInv := by grind
   valInv state var hki _ query _ walk hvi := by
-    intro motive
+    intro motivem motive
     apply walker.fun_cases_unfolding (motive := motive)
-    <;> simp only [motive, walker.map]
+    <;> simp only [motivem, motive, walker.map]
     <;> intros
     <;> rename_i hpure hsi
     <;> revert hpure
@@ -83,9 +83,9 @@ instance instWF {old : WFAig} : Data.Memo.WFVisitor (walker old) where
     · grind
     · grind [assignMap]
   cachePreservation state root hroot var val hki hsi hci _ _ walk hci' := by
-    intro motive
+    intro motivem motive
     apply walker.fun_cases_unfolding (motive := motive)
-    <;> simp only [motive]
+    <;> simp only [motivem, motive]
     <;> intros
     <;> rename_i hpure hsi
     <;> revert hpure

@@ -47,18 +47,18 @@ variable {reset : Bool}
 instance instWF {aig : WFAig} : Data.Memo.WFVisitor (walker aig reset) where
   stateInv := by grind
   valInv std var hki hsi query _ walk hvi := by
-    intro motive
+    intro motivem motive
     apply walker.fun_cases_unfolding (motive := motive)
-    <;> simp only [motive, walker.map]
+    <;> simp only [motivem, motive, walker.map]
     <;> intros
     <;> rename_i hpure hsi
     <;> revert hpure
     <;> simp [Option.get_unattach, Option.isSome_bind, Option.any_eq_true_iff_get]
     <;> grind
   cachePreservation std root hroot var val hki hsi hci _ _ walk hci' := by
-    intro motive
+    intro motivem motive
     apply walker.fun_cases_unfolding (motive := motive)
-    <;> simp only [motive]
+    <;> simp only [motivem, motive]
     <;> intros
     <;> rename_i hpure hsi
     <;> revert hpure

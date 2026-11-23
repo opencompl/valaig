@@ -3,6 +3,7 @@ module
 public import Std.Data.HashMap
 public import Valaig.Data.Class.FiniteOrder
 public import Valaig.Data.Class.Map
+public import Valaig.Data.Class.View
 public import Valaig.ForLean.Prod
 public import Valaig.Data.Refs
 public import Valaig.Data.Abstract.ExtMap
@@ -34,18 +35,34 @@ def KeyInv (α : Type) := α -> Prop
 @[expose, implicit_reducible]
 def StateInv (μ : Type) := μ -> Prop
 
+namespace StateInv
+
+@[simp]
+abbrev liftState (si : StateInv μ) (δ : Type) [v : Class.View δ μ] : StateInv δ :=
+  fun usr => si (v.get usr)
+
+end StateInv
+
 /--
   An invariant on key-value pairs in the cache, indexed by the user state.
 -/
 @[expose, implicit_reducible]
 def ValInv (ki : KeyInv α) (si : StateInv μ) (β : Type) :=
-  ⦃s : μ⦄ -> si s -> (a : α) -> ki a -> β -> Prop
+  ⦃s : μ⦄ -> si s -> (k : α) -> ki k -> β -> Prop
 
 variable {ki : KeyInv α} {lt : α -> α -> Prop} {si : StateInv μ} {vi : ValInv ki si β}
 
+namespace ValInv
+
 @[simp]
-abbrev ValInv.mapVal (vi : ValInv ki si γ) (f : β -> γ) : ValInv ki si β :=
+abbrev liftState (vi : ValInv ki si β) (δ : Type) [v : Class.View δ μ] : ValInv ki (si.liftState δ) β :=
+  fun _ hsi k hki val => vi hsi k hki val
+
+@[simp]
+abbrev mapVal (vi : ValInv ki si γ) (f : β -> γ) : ValInv ki si β :=
   fun _ hsi a hki b => vi hsi a hki (f b)
+
+end ValInv
 
 @[expose, implicit_reducible]
 def Query (σ β : Type) (ki : KeyInv α) (lt : α -> α -> Prop) (root : α) :=
@@ -75,8 +92,13 @@ theorem mapVal_eq {f : β -> γ} {s a} hki hlt :
   rfl
 
 @[simp]
-theorem mapVal_respects {hsi : si usr} {vi : ValInv ki si γ} {f : β -> γ} {s : σ} :
+theorem respects_mapVal {hsi : si usr} {vi : ValInv ki si γ} {f : β -> γ} {s : σ} :
     query.respects (vi.mapVal f hsi) s = (query.mapVal f).respects (vi hsi) s := by
+  simp [respects]
+
+@[simp]
+theorem respects_liftState [Class.View δ μ] {usr : δ} {hsi : si.liftState δ usr} {vi : ValInv ki si β} {s : σ} :
+    query.respects (vi.liftState δ hsi) s ↔ query.respects (vi hsi) s := by
   simp [respects]
 
 end Query
@@ -157,7 +179,7 @@ end Action
 @[ext, grind ext]
 structure ActionState (hsi : si usr) (vi : ValInv ki si β) (enq : Enqueue query) (s : σ) (γ : Type) where
   state : σ
-  hvi : query.respects (vi hsi) state
+  hvi : query.respects (vi hsi) state := by grind
   action : Action usr enq s state γ
 
 @[expose, implicit_reducible]
@@ -167,15 +189,30 @@ def ActionM (hsi : si usr) (vi : ValInv ki si β) (enq : Enqueue query) (γ : Ty
 namespace ActionState
 variable {action : ActionState hsi vi enq s γ}
 
-@[expose]
+@[always_inline, expose]
 def value? (action : ActionState hsi vi enq s γ) : Option γ :=
   match _ : action.action with
   | .pure val _ => val
   | .enqueued _ _ _ => none
 
-@[simp, grind .]
+@[simp, grind →]
 theorem value?_of_pure {v : γ} {heq} (hact : action.action = .pure v heq) :
     action.value? = v := by
+  grind [value?]
+
+@[simp, grind .]
+theorem value?_of_enqueued {usr' heq hreach} (hact : action.action = .enqueued usr' heq hreach) :
+    action.value? = none := by
+  grind [value?]
+
+@[simp, grind .]
+theorem eq_of_value?_some {action : ActionState hsi vi enq s (μ × γ)} val :
+    action.value? = some val → action.state = s := by
+  grind [value?]
+
+@[simp, grind .]
+theorem reach_of_value?_none {action : ActionState hsi vi enq s (μ × γ)} :
+    action.value? = none → enq.reach s action.state := by
   grind [value?]
 
 @[always_inline]
@@ -303,13 +340,14 @@ set_option linter.unusedVariables false in
   A user provided visitor function defines the transfer function to compute the value at a given
   node. It can query earlier nodes with actions in ActionM.
 -/
-@[expose]
-def Visitor {ki : KeyInv α} {si : StateInv μ} (vi : ValInv ki si β) (lt : α -> α -> Prop) :=
+@[expose, implicit_reducible]
+def Visitor {si : StateInv μ} {ki : KeyInv α} (vi : ValInv ki si β) (lt : α -> α -> Prop) :=
   ⦃σ : Type⦄ -> (state : μ) -> (root : α) ->
     {hroot : ki root} ->
     {hsi : si state} ->
     {query : Query σ β ki lt root} -> {enq : Enqueue query} ->
       ActionM hsi vi enq (μ × β)
+
 /--
   The metadata required to reason about the correctness of a visitor.
 -/
@@ -331,7 +369,8 @@ class WFVisitor [Class.FinitePartialOrder lt] (visitor : Visitor vi lt) where
       {hsi : si state}
       {query : Query σ β ki lt root} {enq : Enqueue query}
       {walk : σ} {hvi : query.respects (vi hsi) walk} :
-    let motive action := ∀ hpure, si ((action walk hvi).value?.get hpure |>.fst)
+    let motivem actionm := ∀ hpure, si (actionm.value?.get hpure |>.fst)
+    let motive action := motivem (action walk hvi)
     let action := visitor state root (hroot := hroot) (enq := enq)
     motive action
 
@@ -341,9 +380,10 @@ class WFVisitor [Class.FinitePartialOrder lt] (visitor : Visitor vi lt) where
       {hsi : si state}
       {query : Query σ β ki lt root} {enq : Enqueue query}
       {walk : σ} {hvi : query.respects (vi hsi) walk} :
-    let motive action :=
+    let motivem actionm :=
       ∀ hpure hsi,
-        vi (s := (action walk hvi).value?.get hpure |>.fst) hsi root hroot ((action walk hvi).value?.get hpure |>.snd)
+        vi (s := actionm.value?.get hpure |>.fst) hsi root hroot (actionm.value?.get hpure |>.snd)
+    let motive action := motivem (action walk hvi)
     let action := visitor state root (hroot := hroot) (enq := enq)
     motive action
 
@@ -355,11 +395,76 @@ class WFVisitor [Class.FinitePartialOrder lt] (visitor : Visitor vi lt) where
       (valInv : vi hsi key hki value)
       {query : Query σ β ki lt root} {enq : Enqueue query}
       {walk : σ} {hvi : query.respects (vi hsi) walk} :
-    let motive action :=
+    let motivem actionm :=
       ∀ hpure hsi,
-        vi (s := (action walk hvi).value?.get hpure |>.fst) hsi key hki value
+        vi (s := actionm.value?.get hpure |>.fst) hsi key hki value
+    let motive action := motivem (action walk hvi)
     let action := visitor state root (hroot := hroot) (enq := enq)
     motive action
+
+namespace Visitor
+
+namespace liftState
+variable {query : Query σ β ki lt root} {enq : Enqueue query}
+
+@[ext, grind ext]
+private structure Result (enq : Enqueue query) (old : σ) (usr usr' : μ) where
+  state : σ
+  value : Option β
+  hsome : value.isSome → state = old := by grind
+  hreach : value.isNone → enq.reach old state := by grind
+  hnone : value.isNone → usr = usr' := by grind
+
+end liftState
+
+open liftState in
+@[always_inline, specialize]
+def liftState (visitor : Visitor vi lt) (δ : Type) [view : Class.MutView δ μ] [Class.LawfulView δ μ] :
+    Visitor (vi.liftState δ) lt :=
+  fun σ usr root hroot hsi query enq state hvi =>
+    let (eq:=_) ⟨usr', res⟩ : (usr' : _) × Result enq state (view.get usr) (view.get usr') :=
+      view.modifyD usr fun inner hget =>
+        let action := @visitor σ inner root hroot (hget ▸ hsi) query enq state (by grind)
+        match action.action with
+        | .pure (usr', val) _ => ⟨usr', { action with value := val }⟩
+        | .enqueued usr' _ _ => ⟨usr', { action with value := none }⟩
+
+    match _ : res.value with
+    | some val => { res with action := .pure (usr', val) }
+    | none => { res with action := .enqueued usr' }
+
+@[simp, grind .]
+theorem value?_isSome_liftState {visitor : Visitor vi lt} {δ : Type} [v : Class.MutView δ μ] [Class.LawfulView δ μ]
+      {state : δ} {hroot : ki root} {hsi : si.liftState δ state} {query : Query σ β ki lt root} {enq : Enqueue query}
+      {walk : σ} {hvi} :
+    (((visitor.liftState δ) (hsi := hsi) (hroot := hroot) (enq := enq)) walk hvi).value?.isSome →
+    (((visitor) (state := v.get state) (hsi := hsi) (hroot := hroot) (enq := enq)) walk hvi).value?.isSome := by
+  grind [liftState]
+
+@[simp, grind =]
+theorem fst_get_liftState {visitor : Visitor vi lt} {δ : Type} [v : Class.MutView δ μ] [Class.LawfulView δ μ]
+      {state : δ} {hroot : ki root} {hsi : si.liftState δ state} {query : Query σ β ki lt root} {enq : Enqueue query}
+      {walk : σ} {hvi hpure} :
+    ((((visitor.liftState δ) (hsi := hsi) (hroot := hroot) (enq := enq)) walk hvi).value?.get hpure).fst =
+      v.set state (((visitor (state := v.get state) (hsi := hsi) (hroot := hroot) (enq := enq)) walk hvi).value?.get (by grind)).fst := by
+  grind [liftState]
+
+@[simp, grind =]
+theorem snd_get_liftState {visitor : Visitor vi lt} {δ : Type} [v : Class.MutView δ μ] [Class.LawfulView δ μ]
+      {state : δ} {hroot : ki root} {hsi : si.liftState δ state} {query : Query σ β ki lt root} {enq : Enqueue query}
+      {walk : σ} {hvi hpure} :
+    ((((visitor.liftState δ) (hsi := hsi) (hroot := hroot) (enq := enq)) walk hvi).value?.get hpure).snd =
+      (((visitor (state := v.get state) (hsi := hsi) (hroot := hroot) (enq := enq)) walk hvi).value?.get (by grind)).snd := by
+  grind [liftState]
+
+instance [Class.MutView δ μ] [Class.LawfulView δ μ] [Class.FinitePartialOrder lt] {visitor : Visitor vi lt}
+    [wf : WFVisitor visitor] :
+    WFVisitor (liftState visitor δ) where
+  stateInv := by simp [wf.stateInv]
+  valInv := by grind [wf.valInv]
+  cachePreservation := by grind [wf.cachePreservation]
+
+end Visitor
 
 /--
   The walker class defines a generic incremental memoizer walker that runs a `Visitor` at a given
