@@ -1,0 +1,201 @@
+module
+
+public import Std.Data.ExtHashMap
+public meta import Valaig.Meta.FlatInd
+public import Valaig.Data.Niche.Option
+public import Valaig.Data.ArrayMap
+
+public section
+namespace Valaig.Btor2
+
+structure BVSort where
+  width : Nat
+deriving DecidableEq, Hashable, Repr
+
+instance : Add BVSort where
+  add := (⟨·.width + ·.width⟩)
+
+mutual
+
+structure ArraySort where
+  idx : BVSort
+  elem : «Sort»
+deriving DecidableEq, Hashable, Repr
+
+inductive «Sort» : Type where
+| bv : BVSort -> «Sort»
+| arr : ArraySort -> «Sort»
+deriving DecidableEq, Hashable, Repr
+
+end
+
+instance {n : Nat} : OfNat BVSort n where
+  ofNat := .mk n
+
+instance : Coe BVSort «Sort» where
+  coe := .bv
+
+instance : Coe ArraySort «Sort» where
+  coe := .arr
+
+abbrev BVSort.Value (bv : BVSort) : Type :=
+  BitVec bv.width
+
+abbrev «Sort».Value : «Sort» -> Type
+| .bv w => w.Value
+| .arr ⟨idx, elem⟩ => Std.ExtHashMap idx.Value (Value elem)
+
+abbrev ArraySort.Value (arr : ArraySort) : Type :=
+  «Sort».Value arr
+
+structure Idx where
+  ofIdx ::
+    idx : Nat
+deriving DecidableEq, Hashable, Repr, Ord
+
+namespace Idx
+
+instance : LT Idx := ltOfOrd
+
+@[always_inline]
+instance : Data.Class.BijectionC Idx Nat where
+  map := idx
+  inv := ofIdx
+
+end Idx
+
+structure NamedIdx where
+  idx : Idx
+  name : String
+deriving DecidableEq, Hashable, Repr
+
+inductive ConstTag : Type where
+| constd
+| consth
+| const
+
+-- set_option trace.Meta.synthInstance true in
+@[flatten Valaig.Btor2.Op Idx]
+inductive Raw.Op : (sort : «Sort») -> Type where
+-- Although we don't have to store the width of predicate input arguments as it
+-- is present within them, we choose to as it means the arguments have the same
+-- alignment within the struct as the other operators and we might as well use
+-- the space to carry information. For iff/implies we add padding to the same effect.
+
+-- Unary predicates
+| redand  (n : BVSort) (x : Op n) : Op (.bv 1)
+| redor   (n : BVSort) (x : Op n) : Op (.bv 1)
+| redxor  (n : BVSort) (x : Op n) : Op (.bv 1)
+
+-- Binary predicates
+| iff     ⦃_ : Unit⦄ (x y : Op (.bv 1)) : Op (.bv 1)
+| implies ⦃_ : Unit⦄ (x y : Op (.bv 1)) : Op (.bv 1)
+| eq      (s : «Sort») (x y : Op s) : Op (.bv 1)
+| neq     (s : «Sort») (x y : Op s) : Op (.bv 1)
+
+| ugt     (n : BVSort) (x y : Op n) : Op (.bv 1)
+| sgt     (n : BVSort) (x y : Op n) : Op (.bv 1)
+| ugte    (n : BVSort) (x y : Op n) : Op (.bv 1)
+| sgte    (n : BVSort) (x y : Op n) : Op (.bv 1)
+| ult     (n : BVSort) (x y : Op n) : Op (.bv 1)
+| slt     (n : BVSort) (x y : Op n) : Op (.bv 1)
+| ulte    (n : BVSort) (x y : Op n) : Op (.bv 1)
+| slte    (n : BVSort) (x y : Op n) : Op (.bv 1)
+
+| uaddo   (n : BVSort) (x y : Op n) : Op (.bv 1)
+| saddo   (n : BVSort) (x y : Op n) : Op (.bv 1)
+| udivo   (n : BVSort) (x y : Op n) : Op (.bv 1)
+| sdivo   (n : BVSort) (x y : Op n) : Op (.bv 1)
+| umulo   (n : BVSort) (x y : Op n) : Op (.bv 1)
+| smulo   (n : BVSort) (x y : Op n) : Op (.bv 1)
+| usubo   (n : BVSort) (x y : Op n) : Op (.bv 1)
+| ssubo   (n : BVSort) (x y : Op n) : Op (.bv 1)
+
+-- Nil
+| one     (n : BVSort) : Op n
+| ones    (n : BVSort) : Op n
+| zero    (n : BVSort) : Op n
+
+-- Indexed
+-- The uext/sext/slice bitwidths are encoded directly in the input/output types for convenience
+| uext    (n : BVSort) {m : BVSort} (x : Op m) : Op n
+| sext    (n : BVSort) {m : BVSort} (x : Op m) : Op n
+| slice   (n : BVSort) {m : BVSort} (x : Op m) (l : Nat) : Op n
+
+-- Unary
+| not     (n : BVSort) (x : Op n) : Op n
+| inc     (n : BVSort) (x : Op n) : Op n
+| dec     (n : BVSort) (x : Op n) : Op n
+| neg     (n : BVSort) (x : Op n) : Op n
+
+-- Binary
+| and     (n : BVSort) (x y : Op n) : Op n
+| nand    (n : BVSort) (x y : Op n) : Op n
+| nor     (n : BVSort) (x y : Op n) : Op n
+| or      (n : BVSort) (x y : Op n) : Op n
+| xnor    (n : BVSort) (x y : Op n) : Op n
+| xor     (n : BVSort) (x y : Op n) : Op n
+| rol     (n : BVSort) (x y : Op n) : Op n
+| sll     (n : BVSort) (x y : Op n) : Op n
+| sra     (n : BVSort) (x y : Op n) : Op n
+| srl     (n : BVSort) (x y : Op n) : Op n
+
+| add     (n : BVSort) (x y : Op n) : Op n
+| mul     (n : BVSort) (x y : Op n) : Op n
+| udiv    (n : BVSort) (x y : Op n) : Op n
+| sdiv    (n : BVSort) (x y : Op n) : Op n
+| smod    (n : BVSort) (x y : Op n) : Op n
+| urem    (n : BVSort) (x y : Op n) : Op n
+| srem    (n : BVSort) (x y : Op n) : Op n
+| sub     (n : BVSort) (x y : Op n) : Op n
+
+| ite (n : BVSort) (c : Op (.bv 1)) (t f : Op n) : Op n
+-- TODO: This ends up storing two sorts in the constructor and requires an add on lookup
+-- which we could potentially avoid
+| concat (n m : BVSort) (x : Op n) (y : Op m) : Op (n + m)
+
+-- Array
+| read (s : ArraySort) (arr : Op s) (idx : Op s.idx) : Op s.elem
+| write (s : ArraySort) (arr : Op s) (idx : Op s.idx) (val : Op s.elem) : Op s
+
+-- Leaves
+| const (n : BVSort) (val : n.Value) (tag : ConstTag) : Op n
+| input (s : «Sort») : Op s
+-- We encode state arguments with Idx directly as next does not have the same ordering
+-- requirement as other fields and Lean's nested inductive support prevents us having
+-- Option Op parameters
+| state (s : «Sort») (init next : Data.Niche.Option Idx) : Op s
+
+end Btor2
+
+structure Btor2 where
+  args : Data.ArrayMap Btor2.Idx Btor2.Op
+
+  outputs : Array Btor2.NamedIdx
+  bads : Array Btor2.NamedIdx
+  constraints : Array Btor2.NamedIdx
+
+  symbols : Std.HashMap Btor2.Idx String
+  comments : Array String
+
+  wf : ∀ {i} (_ : i ∈ args),
+    args[i].argsOrdered i ∧ args[i].argsInBounds args ∧ args[i].argsMatching args
+
+namespace Btor2
+
+def empty : Btor2 where
+  args := .empty
+
+  outputs := #[]
+  bads := #[]
+  constraints := #[]
+
+  symbols := .emptyWithCapacity
+  comments := #[]
+
+  wf := by simp
+
+instance : Inhabited Btor2 where
+  default := empty
+
+end Valaig.Btor2

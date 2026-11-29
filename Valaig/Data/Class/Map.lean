@@ -44,8 +44,12 @@ class Empty (γ : Type _) where
 export Empty (empty)
 
 @[always_inline]
-instance (priority := low) {γ : Type _} [EmptyCollection γ] : Empty γ where
+instance (priority := low) [EmptyCollection γ] : Empty γ where
   empty _ := EmptyCollection.emptyCollection
+
+@[always_inline]
+instance (priority := low) [Empty γ] : Inhabited γ where
+  default := empty
 
 class LawfulEmpty {α β : outParam (Type _)} (γ : Type _) [Map α β γ] [Ext γ] [Empty γ] where
   ext_empty : ∀ n, ext (empty n : γ) = .empty := by grind

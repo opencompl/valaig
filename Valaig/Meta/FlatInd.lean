@@ -1,0 +1,397 @@
+module
+
+public import Valaig.Data.Class.Map
+public import Lean
+
+public section
+namespace Veir.Meta.FlatInd
+
+open Lean Meta
+
+structure Info where
+  origName : Name
+  flatName : Name
+  numArgs : Nat
+  indexType : Expr
+  isPrivate : Bool
+deriving Repr, Inhabited
+
+variable {M : Type -> Type} [Monad M] [MonadReaderOf Info M] [MonadError M]
+variable [MonadEnv M] [MonadAttach M] [MonadControlT MetaM M] [MonadQuotation M]
+variable [MonadLiftT MetaM M] [MonadWithOptions M] [MonadLiftT CoreM M]
+variable [MonadLiftT IO M] [MonadLCtx M] [MonadNameGenerator M]
+
+def vis : M (TSyntax ``Lean.Parser.Command.visibility) := do
+  let cfg ← read
+  return Parser.Command.visibility.ofBool !cfg.isPrivate
+
+def flatNameC (post : Name) : M Name := do
+  let cfg ← read
+  let name := cfg.flatName
+  return name ++ post
+
+def flatName (post : Option String := none) : M Name := do
+  let cfg ← read
+  let name := cfg.flatName
+  match post with
+  | none => return name
+  | some s => return (.str name s)
+
+def flatId (post : Option String := none) : M Ident := do
+  return mkIdent (←flatName post)
+
+def flatIdC (post : Name) : M Ident := do
+  return mkIdent (←flatNameC post)
+
+def delab (e : Expr) : M Term := do
+  withOptions (·.set `pp.all true) do
+  PrettyPrinter.delab e
+
+structure Instance where
+  args : Array Expr
+deriving Repr, Inhabited
+
+namespace Instance
+
+def fromExpr (e : Expr) : OptionT M Instance := do
+  let (fn, args) := e.getAppFnArgs
+  if fn ≠ (←read).origName then
+    failure
+
+  if args.size ≠ (←read).numArgs then
+    liftM (m := M) <| throwError s!"Expected {(←read).numArgs} args to {(←read).origName}, got {e}"
+
+  return { args }
+
+def hasLooseBVar (inst : Instance) (n : Nat) : Bool :=
+  ∃ e ∈ inst.args, e.hasLooseBVar n
+
+def instantiateRev (inst : Instance) (subst : Array Expr) : Instance :=
+  { args := inst.args.map (·.instantiateRev subst) }
+
+end Instance
+
+structure Binder where
+  name : Name
+  type : Expr
+  info : BinderInfo
+  used : Bool := true
+  inst : Option Instance := none
+deriving Repr, Inhabited
+
+namespace Binder
+
+def isInst (b : Binder) : Bool :=
+  b.inst.isSome
+
+def instantiateRev (b : Binder) (subst : Array Expr) : Binder :=
+  { b with type := b.type.instantiateRev subst, inst := b.inst.map (·.instantiateRev subst) }
+
+def id (b : Binder) : Ident :=
+  mkIdent b.name
+
+end Binder
+
+inductive Constructor.Body where
+| binder : Binder -> Constructor.Body -> Constructor.Body
+| result : Instance -> Constructor.Body
+deriving Repr, Inhabited
+
+structure Constructor where
+  strName : String
+  body : Constructor.Body
+deriving Repr, Inhabited
+
+namespace Constructor
+
+def Body.fromExpr (e : Expr) : M Body := do
+  if let .forallE name type body info := e then
+    let body ← fromExpr body
+
+    -- A variable is used if it isn't implicit or it is used
+    -- in some further non implicit bvar that isn't the index type
+    let used := ¬info.isImplicit ∨ hasLooseBVar 0 body
+
+    -- If it is an instance, we extract the args and update the type
+    let (type, inst) ← mapInst type
+    let binder := { name, type, info, used, inst }
+    return .binder binder body
+
+  if let some i ← Instance.fromExpr e then
+    return .result i
+
+  throwError s!"Unexpected expr {e}"
+
+where
+  hasLooseBVar (n : Nat) : Body -> Bool
+  | .result inst => inst.hasLooseBVar n
+  | .binder e b => (e.used ∧ ¬e.isInst ∧ e.type.hasLooseBVar n) ∨ (hasLooseBVar (n + 1) b)
+
+  mapInst (type : Expr) : M (Expr × Option Instance) := do
+    match ← Instance.fromExpr type with
+    | none => return (type, none)
+    | some i => return ((←read).indexType, some i)
+
+def Body.telescope {α : Type} (b : Body) (f : Array (Binder × Expr) -> Instance -> M α) (keepUnused := false) : M α :=
+  go b
+
+where
+  go (b : Body) (binders : Array (Binder × Expr) := #[]) (subst : Array Expr := #[]) : M α := do
+    match b with
+    | .binder b body =>
+      let b := b.instantiateRev subst
+      if keepUnused ∨ b.used then
+        withLocalDecl b.name b.info b.type fun e =>
+        go body (binders.push (b, e)) <| subst.push e
+      else
+        go body binders <| subst.push (←mkFreshExprMVar b.type)
+    | .result i =>
+      f binders (i.instantiateRev subst)
+
+def fromInfo (info : ConstructorVal) : M Constructor := do
+  let (.str .anonymous strName) := info.name.replacePrefix info.induct .anonymous
+    | throwError s!"failed to get name for constructor {info.name}"
+  let body ← Body.fromExpr info.type
+  return { strName, body }
+
+@[inline]
+def name (ctor : Constructor) : Name :=
+  (.str .anonymous ctor.strName)
+
+@[inline]
+def id (ctor : Constructor) : Ident :=
+  mkIdent ctor.name
+
+@[inline]
+def flatId (ctor : Constructor) : M Ident :=
+  FlatInd.flatId ctor.strName
+
+def flatMatcher (ctor : Constructor) (f : Array (Binder × Expr) -> Instance -> M Expr) :
+    M (TSyntax ``Parser.Term.matchAlt) :=
+  ctor.body.telescope fun args res => do
+    let body ← f args res
+    let body ← delab body
+    let args ← args.mapM fun (arg, _) => `(Parser.Term.argument | $arg.id:ident)
+    let lhs := Syntax.mkApp (←`(@$(←ctor.flatId))) (.mk args)
+    `(Parser.Term.matchAltExpr | | $lhs => $body)
+
+end Constructor
+
+structure Inductive where
+  ctors : Array Constructor
+  fields : Array Binder
+deriving Repr, Inhabited
+
+namespace Inductive
+
+def fromInfo (info : InductiveVal) : M Inductive := do
+  let env ← getEnv
+  let ctors ← Std.IterM.toArray <| info.ctors.iter.mapM fun name => do
+    let some (.ctorInfo ctorInfo) := env.find? name
+      | throwError s!"Constructor {name} is not defined."
+    let ctor ← Constructor.fromInfo ctorInfo
+    return ctor
+
+  let fields := foldType info.type
+
+  -- Give names public names if needed
+  let fields := fields.mapIdx fun i f =>
+    match f.name with
+    | (.str .anonymous _) => f
+    | _ => {f with name := (.str .anonymous s!"arg{i}") }
+
+  return { ctors, fields }
+
+where
+  foldType (e : Expr) (binders : Array Binder := #[]) : Array Binder :=
+    match e with
+    | .forallE name type b info =>
+      foldType b <| binders.push { name, type, info }
+    | _ => binders
+
+end Inductive
+
+def binder (n : Name) (t : Term) : BinderInfo -> (_ : Option Term := none) -> M (TSyntax ``Parser.Term.bracketedBinder)
+  | .default, none => `(Parser.Term.bracketedBinderF | ( $(mkIdent n) : $t ) )
+  | .default, some d => `(Parser.Term.bracketedBinderF | ( $(mkIdent n) : $t := $d ) )
+  | .implicit, _ => `(Parser.Term.bracketedBinderF | { $(mkIdent n) : $t } )
+  | .instImplicit, _ => `(Parser.Term.bracketedBinderF | [ $(mkIdent n) : $t ] )
+  | .strictImplicit, _ => `(Parser.Term.bracketedBinderF | ⦃ $(mkIdent n) : $t ⦄ )
+
+def withBinder {α : Type} (n : Name) (type : Expr) (bi : BinderInfo)
+    (f : TSyntax ``Parser.Term.bracketedBinder -> Expr -> M α) : M α := do
+  withLocalDecl n bi type fun e => do
+    let b ← binder n (←delab type) bi
+    f b e
+
+def withForall (n : Name) (type : Expr) (bi : BinderInfo) (f : Expr -> M Expr) : M Expr :=
+  withLocalDecl n bi type fun e => do
+    let b ← f e
+    mkForallFVars #[e] b (usedOnly := true)
+
+@[inline]
+def elabCommand (cmd : TSyntax `command) : M Unit :=
+  liftCommandElabM <| Elab.Command.elabCommand cmd
+
+def elabInductive (name : Ident) (cases : TSyntaxArray ``Parser.Command.ctor) : M Unit := do
+  let stx ← `($(←vis):visibility inductive $name:ident where $cases*)
+  elabCommand stx
+
+def elabMatcher (name : Ident) (binders : TSyntaxArray ``Parser.Term.bracketedBinder)
+    (type result : Term) (cases : TSyntaxArray ``Parser.Term.matchAlt) : M Unit := do
+  let decls := mkNode ``Parser.Term.matchAlts #[mkNullNode cases]
+  let stx ← `($(←vis):visibility def $name $binders* : @& $type -> $result $decls:matchAlts)
+  elabCommand stx
+
+/--
+  Adds the main flattened type with matching constructors.
+-/
+def elabFlattenedInd (ind : Inductive) : M Unit := do
+  let cases ← ind.ctors.mapM fun c => do
+    c.body.telescope fun args _ => do
+      let binders ← args.mapM fun (b, _) => do
+        let t ← delab b.type
+        binder b.name t b.info
+      `(Parser.Command.ctor | | $c.id:ident $binders*)
+  elabInductive (←flatId) cases
+
+/--
+  Adds getters for each of the arguments to the original type, computing them from the
+  stored values.
+-/
+def elabComputedParams (ind : Inductive) : M Unit := do
+  for h : i in 0...ind.fields.size do
+    let cases ← ind.ctors.mapM fun c => do
+      c.flatMatcher fun _ res => do
+        let some arg := res.args[i]?
+          | throwError "Incorrect number of arguments in constructor result"
+        return arg
+
+    let fn ← flatIdC ind.fields[i].name
+    let res ← delab ind.fields[i].type
+    elabMatcher fn #[] (←flatId) res cases
+
+def conjTerms (terms : Array Expr) : M Expr :=
+  if _ : terms.size = 0 then
+    return mkConst ``True
+  else
+    terms.foldrM (init := terms.back) (start := terms.size - 1) (mkAppM ``And #[·, ·])
+
+/--
+  Adds predicate to flattened type that requires instance arguments to be
+  ordered before the current index.
+-/
+def elabArgsOrdered (ind : Inductive) : M Unit := do
+  withBinder `_idx (←read).indexType .default fun idxBind idx => do
+
+  let cases ← ind.ctors.mapM fun c => do
+    c.flatMatcher fun args _ => do
+      conjTerms <| ←args.filterMapM fun (b, e) => do
+        if !b.isInst then
+          return none
+        mkLt e idx
+
+  let binders := #[idxBind]
+  elabMatcher (←flatId "argsOrdered") binders (←flatId) (←`(Prop)) cases
+
+/--
+  Adds predicate to flattened type that requires all arguments to each operation to be within
+  the bounds of some map.
+-/
+def elabArgsInBounds (ind : Inductive) : M Unit := do
+  let indexType := (←read).indexType
+  let flatType := mkConst (←flatName)
+  withBinder `_γ (mkSort 1) .implicit fun γBind γ => do
+  withBinder `_instMap (←mkAppM ``Valaig.Data.Class.Map #[indexType, flatType, γ]) .instImplicit fun instMapBind _ => do
+  withBinder `_instExt (←mkAppOptM ``Valaig.Data.Class.Map.Ext #[indexType, flatType, γ, none]) .instImplicit fun instExtBind _ => do
+  withBinder `_map γ .default fun mapBind map => do
+
+  let extView ← mkAppM ``Valaig.Data.Class.Map.ext #[map]
+  let binders := #[γBind, instMapBind, instExtBind, mapBind]
+
+  let cases ← ind.ctors.mapM fun c => do
+    c.flatMatcher fun args _ => do
+      conjTerms <| ←args.filterMapM fun (b, e) => do
+        if !b.isInst then
+          return none
+        mkAppM ``Membership.mem #[extView, e]
+
+  elabMatcher (←flatId "argsInBounds") binders (←flatId) (←`(Prop)) cases
+
+/--
+  Adds predicate to flattened type that requires computed parameters to be consistent with the
+  values obtained from their arguments.
+
+  TODO: This doesn't actually check that the different arguments have mutually consistent values,
+  just that they are consistent with the value computed at this node.
+-/
+def elabArgsMatching (ind : Inductive) : M Unit := do
+  let indexType := (←read).indexType
+  let flatType := mkConst (←flatName)
+  withBinder `_γ (mkSort 1) .implicit fun γBind γ => do
+  withBinder `_instMap (←mkAppM ``Valaig.Data.Class.Map #[indexType, flatType, γ]) .instImplicit fun instMapBind _ => do
+  withBinder `_instExt (←mkAppOptM ``Valaig.Data.Class.Map.Ext #[indexType, flatType, γ, none]) .instImplicit fun instExtBind _ => do
+  withBinder `_map γ .default fun mapBind map => do
+
+  let extView ← mkAppM ``Valaig.Data.Class.Map.ext #[map]
+  let binders := #[γBind, instMapBind, instExtBind, mapBind]
+
+  let cases ← ind.ctors.mapM fun c => do
+    c.flatMatcher fun args _ => do
+      conjTerms <| Array.flatten <| ←args.filterMapM fun (b, e) =>
+        b.inst.mapM fun args => do
+          let hType ← mkAppM ``Membership.mem #[extView, e]
+
+          let mut equalities := #[]
+          for h : i in 0...args.args.size do
+            let computed := args.args[i]
+            if computed.hasMVar then
+              continue
+
+            equalities := equalities.push <| ←withForall `_h hType .default fun h => do
+              let val ← mkAppM ``getElem #[extView, e, h]
+              let stored ← mkAppM (←flatNameC ind.fields[i]!.name) #[val]
+              mkEq stored computed
+          return equalities
+
+  elabMatcher (←flatId "argsMatching") binders (←flatId) (←`(Prop)) cases
+
+def addFlattenedInductive (info : InductiveVal) (flatName : Ident) (idx : Term) : AttrM Unit := do
+  MetaM.run' <| Elab.Term.TermElabM.run' <| do
+  let origName := info.name
+  let flatName := flatName.getId
+  let numArgs := info.numParams + info.numIndices
+  let indexType ← instantiateMVars <| ← Elab.Term.elabType idx
+  let isPrivate := isPrivateName info.name
+  let cfg : Info := { origName, flatName, numArgs, indexType, isPrivate }
+  ReaderT.run (r := cfg) do
+
+  let ind ← Inductive.fromInfo info
+
+  elabFlattenedInd ind
+  elabComputedParams ind
+  elabArgsOrdered ind
+  elabArgsInBounds ind
+  elabArgsMatching ind
+
+syntax (name := Flatten) "flatten" ident term : attr
+
+def flatten (name : Name) (stx : Syntax) (kind : AttributeKind) : AttrM Unit := do
+  if let .global := kind then
+    match stx with
+    | `(Flatten| flatten $flatName:ident $idx:term) => do
+      let env ← getEnv
+      let some (.inductInfo info) := env.find? name
+        | throwError s!"Type {name} is not defined or not an inductive."
+      addFlattenedInductive info flatName idx
+    | _ => throwError s!"Unexpected syntax {stx}"
+  else
+    throwError s!"flatten can only be applied as a global attribute"
+
+initialize registerBuiltinAttribute {
+  name := `Flatten
+  descr := "Mark an inductive type"
+  add := flatten
+}
+
+end Veir.Meta.FlatInd
