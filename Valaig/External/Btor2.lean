@@ -1,3 +1,3 @@
 module
 
-public import Valaig.External.Btor.Parser
+public import Valaig.External.Btor2.Basic
