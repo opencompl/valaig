@@ -114,6 +114,22 @@ theorem insertInsertDOfInsert_eq [Insert γ] {s : γ} {a : α} {b d : β} :
 instance [Insert γ] [Ext γ] [LawfulInsert γ] : LawfulInsertD γ where
 
 /--
+  Adds a new element to the datastructure at an arbitrary key.
+-/
+class Push {α β : outParam (Type _)} (γ : Type _) [Map α β γ] where
+  nextKey : γ -> α
+  push : γ -> β -> γ
+
+export Push (push)
+
+class LawfulPush {α β : outParam (Type _)} (γ : Type _) [Map α β γ] [Ext γ] [Push γ] where
+  not_mem_nextKey (s : γ) : Push.nextKey s ∉ ext s := by grind
+  ext_push (s : γ) v : ext (push s v) = (ext s).push (Push.nextKey s) v := by grind
+
+attribute [simp, grind .] LawfulPush.not_mem_nextKey
+attribute [simp, grind =] LawfulPush.ext_push
+
+/--
   Returns a list of the keys valid in the datastructure, useful mainly for reasoning about
   how valid keys relates to size.
 -/

@@ -117,6 +117,22 @@ instance : Map.LawfulInsertD (Array α) where
 
 end insertD
 
+instance : Map.Push (Array α) where
+  nextKey a := a.size
+  push a v := a.push v
+
+@[simp, grind =]
+theorem map_nextKey_push_eq :
+    Map.Push.nextKey arr = arr.size := by
+  rfl
+
+@[simp, grind =]
+theorem map_push_eq :
+    Map.push arr val = arr.push val := by
+  rfl
+
+instance : Map.LawfulPush (Array α) where
+
 instance : Map.Keys (Array α) where
   keys arr := .range arr.size
 
@@ -135,6 +151,12 @@ end Array
 -/
 abbrev ArrayMap (α β : Type _) [Class.Injection α Nat] : Type _ :=
   InjKeyMap α (Array β)
+
+@[simp, grind =]
+theorem ArrayMap.nextKey_push_eq {α β : Type _} [bij : Class.Bijection α Nat] (arr : ArrayMap α β):
+    Class.Map.Push.nextKey arr = bij.inv arr.size := by
+  simp only [Class.Map.Push.nextKey, InjMap.nextKey_eq_nextKey_raw, InjMap.size_eq_size_raw]
+  simp only [Class.Map.size, Array.size_ext]
 
 /--
   A wrapper around `Array` that allows treating it like a map from key to value as long as

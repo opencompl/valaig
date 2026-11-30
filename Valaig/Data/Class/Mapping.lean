@@ -151,6 +151,12 @@ instance [bij : Bijection α β] : Injection α β where
   map := bij.map
   inv n h := bij.inv n
 
+@[simp, grind .]
+theorem domain_injection_of_bijection [bij : Bijection α β] (b : β) :
+    b ∈ (instInjection (bij := bij)).domain := by
+  exists bij.inv b
+  simp
+
 instance [bij : BijectionC α β] : InjectionC α β where
   map := bij.map
   inv n h := bij.inv n

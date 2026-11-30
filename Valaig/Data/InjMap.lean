@@ -77,6 +77,10 @@ theorem size_eq_size_ext :
     map.size = Map.size map := by
   rfl
 
+theorem size_eq_size_raw :
+    map.size = Map.size map.raw := by
+  rfl
+
 @[local simp, local grind =]
 theorem size_ext_eq_size_raw :
     Map.size map = Map.size map.raw := by
@@ -167,6 +171,59 @@ theorem insert_eq {k : α} {v : β} :
   rfl
 
 end insert
+
+section push
+variable {α β γ δ σ : Type _} [bijk : Bijection α γ] [injv : Injection β δ] [Map γ δ σ]
+variable [Map.Ext σ] [Map.Push σ] {map : InjMap α β σ}
+
+@[always_inline]
+def nextKey (map : InjMap α β σ) : α :=
+  bijk.inv (Map.Push.nextKey map.raw)
+
+theorem nextKey_eq_nextKey_raw :
+    map.nextKey = bijk.inv (Map.Push.nextKey map.raw) := by
+  rfl
+
+variable [Map.LawfulPush σ]
+
+@[always_inline]
+def push (map : InjMap α β σ) (val : β) : InjMap α β σ :=
+  ofRaw (Map.push map.raw (injv.map val))
+
+instance : Map.Push (InjMap α β σ) where
+  nextKey := nextKey
+  push := push
+
+instance : Map.LawfulPush (InjMap α β σ) where
+  not_mem_nextKey s := by
+    have := mem_iff_mem_raw (map := s)
+    simp only [Injection.map] at this
+    have := s.hkey
+    simp only [Map.Push.nextKey, nextKey]
+    grind
+  ext_push s v := by
+    have hmem (s : InjMap α β σ) := mem_iff_mem_raw (map := s)
+    have hext (s : InjMap α β σ) := @getElem_ext_eq_getElem_raw (map := s)
+    simp only [Injection.map, Abstract.ExtMap.valid_iff] at hmem hext
+    simp only [Map.push, push, Map.Push.nextKey, nextKey]
+    apply Abstract.ExtMap.ext'
+    · simp only [Abstract.ExtMap.valid_iff, Abstract.ExtMap.map_eq, getElem_ext_eq_getElem_raw,
+        Abstract.ExtMap.getElem_push]
+      grind
+    · grind
+    · grind
+
+@[simp, grind =]
+theorem nextKey_eq :
+    map.nextKey = Map.Push.nextKey map := by
+  rfl
+
+@[simp, grind =]
+theorem push_eq {v : β} :
+    map.push v = Map.push map v := by
+  rfl
+
+end push
 
 section keys
 variable [Map.Keys σ] [Map.LawfulKeys σ]
