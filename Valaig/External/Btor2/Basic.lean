@@ -166,6 +166,22 @@ inductive Raw.Op : (sort : «Sort») -> Type where
 -- Option Op parameters
 | state (s : «Sort») (init next : Data.Niche.Option Idx) : Op s
 
+instance : DecidableRel Op.argsOrdered :=
+  fun idx op => by
+    unfold Op.argsOrdered
+    cases op
+    <;> infer_instance
+
+instance {op : Op} {map : Data.ArrayMap Btor2.Idx Btor2.Op} : Decidable (op.argsInBounds map) := by
+  unfold Op.argsInBounds
+  cases op
+  <;> infer_instance
+
+instance {op : Op} {map : Data.ArrayMap Btor2.Idx Btor2.Op} : Decidable (op.argsMatching map) := by
+  unfold Op.argsMatching
+  cases op
+  <;> infer_instance
+
 end Btor2
 
 structure Btor2 where

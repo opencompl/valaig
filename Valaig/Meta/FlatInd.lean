@@ -240,7 +240,7 @@ def elabInductive (name : Ident) (cases : TSyntaxArray ``Parser.Command.ctor) : 
 def elabMatcher (name : Ident) (binders : TSyntaxArray ``Parser.Term.bracketedBinder)
     (type result : Term) (cases : TSyntaxArray ``Parser.Term.matchAlt) : M Unit := do
   let decls := mkNode ``Parser.Term.matchAlts #[mkNullNode cases]
-  let stx ← `($(←vis):visibility def $name $binders* : @& $type -> $result $decls:matchAlts)
+  let stx ← `(@[expose] $(←vis):visibility def $name $binders* : @& $type -> $result $decls:matchAlts)
   elabCommand stx
 
 /--
