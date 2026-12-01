@@ -63,8 +63,8 @@ def fromExpr (e : Expr) : OptionT M Instance := do
 
   return { args }
 
-def hasLooseBVar (inst : Instance) (n : Nat) : Bool :=
-  ∃ e ∈ inst.args, e.hasLooseBVar n
+def looseBVars (inst : Instance) : Std.HashSet Nat :=
+  inst.args.foldl (init := .emptyWithCapacity) (·.union ·.collectLooseBVars)
 
 def instantiateRev (inst : Instance) (subst : Array Expr) : Instance :=
   { args := inst.args.map (·.instantiateRev subst) }
@@ -90,69 +90,81 @@ def instantiateRev (b : Binder) (subst : Array Expr) : Binder :=
 def id (b : Binder) : Ident :=
   mkIdent b.name
 
-end Binder
-
-inductive Constructor.Body where
-| binder : Binder -> Constructor.Body -> Constructor.Body
-| result : Instance -> Constructor.Body
-deriving Repr, Inhabited
-
-structure Constructor where
-  strName : String
-  body : Constructor.Body
-deriving Repr, Inhabited
-
-namespace Constructor
-
-def Body.fromExpr (e : Expr) : M Body := do
-  if let .forallE name type body info := e then
-    let body ← fromExpr body
-
-    -- A variable is used if it isn't implicit or it is used
-    -- in some further non implicit bvar that isn't the index type
-    let used := ¬info.isImplicit ∨ hasLooseBVar 0 body
-
-    -- If it is an instance, we extract the args and update the type
-    let (type, inst) ← mapInst type
-    let binder := { name, type, info, used, inst }
-    return .binder binder body
-
-  if let some i ← Instance.fromExpr e then
-    return .result i
-
-  throwError s!"Unexpected expr {e}"
+def fromExpr (e : Expr) (used : Bool := true) : OptionT M (Binder × Expr) := do
+  let .forallE name type body info := e | failure
+  let (type, inst) ← mapInst type
+  return ({ name, type, info, used, inst }, body)
 
 where
-  hasLooseBVar (n : Nat) : Body -> Bool
-  | .result inst => inst.hasLooseBVar n
-  | .binder e b => (e.used ∧ ¬e.isInst ∧ e.type.hasLooseBVar n) ∨ (hasLooseBVar (n + 1) b)
-
   mapInst (type : Expr) : M (Expr × Option Instance) := do
     match ← Instance.fromExpr type with
     | none => return (type, none)
     | some i => return ((←read).indexType, some i)
 
-def Body.telescope {α : Type} (b : Body) (f : Array (Binder × Expr) -> Instance -> M α) (keepUnused := false) : M α :=
-  go b
+end Binder
+
+structure Constructor where
+  strName : String
+  args : Array Binder
+  result : Instance
+deriving Repr, Inhabited
+
+namespace Constructor
+
+partial def fromInfo (info : ConstructorVal) : M Constructor := do
+  let (.str .anonymous strName) := info.name.replacePrefix info.induct .anonymous
+    | throwError s!"failed to get name for constructor {info.name}"
+  let (args, result) ← go info.type
+  let ctor := { strName,  args, result }
+  markUses ctor
 
 where
-  go (b : Body) (binders : Array (Binder × Expr) := #[]) (subst : Array Expr := #[]) : M α := do
-    match b with
-    | .binder b body =>
+  -- Collect arguments and result, initially marking all args as unused
+  go (e : Expr) (args : Array Binder := #[]) : M (Array Binder × Instance) := do
+    if let some (b, body) ← Binder.fromExpr (used := false) e then
+      return ←go body (args.push b)
+
+    if let some i ← Instance.fromExpr e then
+      return (args, i)
+
+    throwError s!"Unexpected expr {e} in {info.name}"
+
+  markUses (ctor : Constructor) (i : Nat := 0) (looseBVars : Std.HashSet Nat := ctor.result.looseBVars) : M Constructor := do
+    if _ : i ≥ ctor.args.size then
+      return ctor
+    else
+      let revI := ctor.args.size - i - 1
+      let b := ctor.args[revI]
+
+      -- Mark variables as used if they aren't implicit or if they have a later use
+      let used := i ∈ looseBVars ∨ ¬b.info.isImplicit
+      let ctor := { ctor with args := ctor.args.modify revI fun b => { b with used } }
+
+      let mut bvars := looseBVars
+      -- If used and not an instance, mark all used variables as uses
+      if used ∧ ¬b.isInst then
+        for v in b.type.collectLooseBVars do
+          bvars := bvars.insert (v + i)
+
+      markUses ctor (i + 1) bvars
+
+def telescope {α : Type} (ctor : Constructor) (f : Array (Binder × Expr) -> Instance -> M α) (keepUnused := false) : M α :=
+  go
+
+where
+  go (args : Array (Binder × Expr) := #[]) (subst : Array Expr := #[]) : M α := do
+    match _ : ctor.args[subst.size]? with
+    | none => f args (ctor.result.instantiateRev subst)
+    | some b =>
       let b := b.instantiateRev subst
       if keepUnused ∨ b.used then
         withLocalDecl b.name b.info b.type fun e =>
-        go body (binders.push (b, e)) <| subst.push e
+          go (args.push (b, e)) (subst.push e)
       else
-        go body binders <| subst.push (←mkFreshExprMVar b.type)
-    | .result i =>
-      f binders (i.instantiateRev subst)
+        go args (subst.push (←mkFreshExprMVar b.type))
+  termination_by ctor.args.size - subst.size
+  decreasing_by all_goals grind
 
-def fromInfo (info : ConstructorVal) : M Constructor := do
-  let (.str .anonymous strName) := info.name.replacePrefix info.induct .anonymous
-    | throwError s!"failed to get name for constructor {info.name}"
-  let body ← Body.fromExpr info.type
-  return { strName, body }
 
 @[inline]
 def name (ctor : Constructor) : Name :=
@@ -168,7 +180,7 @@ def flatId (ctor : Constructor) : M Ident :=
 
 def flatMatcher (ctor : Constructor) (f : Array (Binder × Expr) -> Instance -> M Expr) :
     M (TSyntax ``Parser.Term.matchAlt) :=
-  ctor.body.telescope fun args res => do
+  ctor.telescope fun args res => do
     let body ← f args res
     let body ← delab body
     let args ← args.mapM fun (arg, _) => `(Parser.Term.argument | $arg.id:ident)
@@ -248,7 +260,7 @@ def elabMatcher (name : Ident) (binders : TSyntaxArray ``Parser.Term.bracketedBi
 -/
 def elabFlattenedInd (ind : Inductive) : M Unit := do
   let cases ← ind.ctors.mapM fun c => do
-    c.body.telescope fun args _ => do
+    c.telescope fun args _ => do
       let binders ← args.mapM fun (b, _) => do
         let t ← delab b.type
         binder b.name t b.info
