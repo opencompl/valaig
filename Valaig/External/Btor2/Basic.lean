@@ -73,6 +73,7 @@ inductive ConstTag : Type where
 | constd
 | consth
 | const
+deriving DecidableEq, Hashable, Repr
 
 -- set_option trace.Meta.synthInstance true in
 @[flatten Valaig.Btor2.Op Idx]
@@ -166,6 +167,8 @@ inductive Raw.Op : (sort : «Sort») -> Type where
 -- Option Op parameters
 | state (s : «Sort») (init next : Data.Niche.Option Idx) : Op s
 
+deriving instance DecidableEq, Hashable, Repr, Inhabited for Op
+
 instance : DecidableRel Op.argsOrdered :=
   fun idx op => by
     unfold Op.argsOrdered
@@ -194,7 +197,7 @@ structure Btor2 where
   symbols : Std.HashMap Btor2.Idx String
   comments : Array String
 
-  wf : ∀ {i} (_ : i ∈ args),
+  wf : ∀ {i} (h : i ∈ args),
     args[i].argsOrdered i ∧ args[i].argsInBounds args ∧ args[i].argsMatching args
 
 namespace Btor2
