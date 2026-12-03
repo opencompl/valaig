@@ -3,6 +3,9 @@ module
 public import Valaig.Data.Class.Map
 public import Lean.Elab.Command
 public import Lean.Util.CollectLooseBVars
+public import Lean.Meta.Constructions
+public import Lean.Meta.Constructions.CtorIdx
+public import Lean.Meta.Constructions.CtorElim
 
 public section
 namespace Veir.Meta.FlatInd
@@ -270,9 +273,17 @@ def withExists (n : Name) (type : Expr) (f : Expr -> M Expr) : M Expr :=
 def elabCommand (cmd : TSyntax `command) : M Unit :=
   liftCommandElabM <| Elab.Command.elabCommand cmd
 
-def elabInductive (name : Ident) (cases : TSyntaxArray ``Parser.Command.ctor) : M Unit := do
-  let stx ← `($(←vis):visibility inductive $name:ident where $cases*)
-  elabCommand stx
+def elabInductive (name : Name) (type : Expr) (ctors : List Lean.Constructor) : M Unit := do
+  addDecl (.inductDecl [] 0 [{ name, type, ctors }] false)
+  compileDecls #[name]
+
+  mkCasesOn name
+  mkRecOn name
+  mkCtorIdx name
+  mkCtorElim name
+  mkNoConfusion name
+  mkBelow name
+  mkBRecOn name
 
 def elabMatcher (name : Ident) (binders : TSyntaxArray ``Parser.Term.bracketedBinder)
     (type result : Term) (cases : TSyntaxArray ``Parser.Term.matchAlt) : M Unit := do
@@ -284,13 +295,12 @@ def elabMatcher (name : Ident) (binders : TSyntaxArray ``Parser.Term.bracketedBi
   Adds the main flattened type with matching constructors.
 -/
 def elabFlattenedInd (ind : Inductive) : M Unit := do
-  let cases ← ind.ctors.mapM fun c => do
+  let name ← flatName
+  elabInductive name (mkSort 1) <| ← Std.IterM.toList <| ind.ctors.iter.mapM fun c => do
     c.telescope fun args _ _ => do
-      let binders ← args.mapM fun (b, _) => do
-        let t ← delab b.type
-        binder b.name t b.info
-      `(Parser.Command.ctor | | $c.id:ident $binders*)
-  elabInductive (←flatId) cases
+      let type ← args.foldrM (init := mkConst name) fun (_, e) body =>
+        mkForallFVars #[e] body
+      return { name := name ++ c.name, type }
 
 /--
   Adds getters for each of the arguments to the original type, computing them from the
