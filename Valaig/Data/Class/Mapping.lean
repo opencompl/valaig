@@ -73,14 +73,17 @@ instance (priority := low) : Injection α (Option α) where
   map n := some n
   inv n h := n.get (by grind)
 
+@[always_inline]
 instance [Inhabited α] : Injection Unit α where
   map := default
   inv _ _ := ()
 
+@[always_inline]
 instance {n : Nat} : InjectionC (Fin n) Nat where
   map n := n
   inv n h := ⟨n, by grind⟩
 
+@[always_inline]
 instance {p : α -> Prop} : InjectionC (Subtype p) α where
   map n := n
   inv n h := ⟨n, by grind⟩
@@ -139,14 +142,17 @@ theorem inv_inj [bij : Bijection α β] :
   have := bij.right_inv
   grind
 
+@[always_inline]
 instance : Bijection α α where
   map := id
   inv := id
 
+@[always_inline]
 instance [bij : Bijection α β] : Bijection β α where
   map := bij.inv
   inv := bij.map
 
+@[always_inline]
 instance [bij : Bijection α β] : Injection α β where
   map := bij.map
   inv n h := bij.inv n
@@ -157,6 +163,7 @@ theorem domain_injection_of_bijection [bij : Bijection α β] (b : β) :
   exists bij.inv b
   simp
 
+@[always_inline]
 instance [bij : BijectionC α β] : InjectionC α β where
   map := bij.map
   inv n h := bij.inv n

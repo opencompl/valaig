@@ -19,6 +19,7 @@ namespace Niche
 variable {α β : Type _}
 attribute [simp, grind .] Niche.unreachable
 
+@[always_inline]
 instance {n : Nat} : Niche (Fin n) Nat where
   niche := n
   unreachable := by simp; grind
