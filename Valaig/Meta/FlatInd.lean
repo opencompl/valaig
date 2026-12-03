@@ -1,7 +1,8 @@
 module
 
 public import Valaig.Data.Class.Map
-public import Lean
+public import Lean.Elab.Command
+public import Lean.Util.CollectLooseBVars
 
 public section
 namespace Veir.Meta.FlatInd

@@ -83,9 +83,6 @@ inductive ConstTag : Type where
 | const
 deriving DecidableEq, Hashable, Repr
 
--- set_option profiler.threshold 1 in
--- set_option profiler true in
--- set_option trace.Meta.synthInstance true in
 @[flatten Valaig.Btor2.Op Idx]
 inductive Raw.Op : (sort : «Sort») -> Type where
 -- Unary predicates
