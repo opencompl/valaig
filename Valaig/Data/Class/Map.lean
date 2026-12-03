@@ -61,7 +61,8 @@ class LawfulGetElem {α β : outParam (Type _)} (γ : (Type _)) {valid : outPara
   mem_ext : ∀ a s, a ∈ ext s ↔ valid s a := by grind
   getElem_ext : ∀ (a : α) (s : γ) h, s[a]'h = (ext s)[a] := by grind
 
-attribute [simp, grind =] LawfulGetElem.mem_ext LawfulGetElem.getElem_ext
+attribute [simp, grind =] LawfulGetElem.getElem_ext
+attribute [grind =] LawfulGetElem.mem_ext
 
 /--
   The map supports an insert operation that does not change any other keys.

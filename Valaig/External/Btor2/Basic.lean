@@ -4,6 +4,7 @@ public import Std.Data.ExtHashMap
 public meta import Valaig.Meta.FlatInd
 public import Valaig.Data.Niche.Option
 public import Valaig.Data.ArrayMap
+public import Valaig.Data.Class.DecidableExists
 
 public section
 namespace Valaig.Btor2
@@ -25,9 +26,16 @@ deriving DecidableEq, Hashable, Repr
 inductive «Sort» : Type where
 | bv : BVSort -> «Sort»
 | arr : ArraySort -> «Sort»
-deriving DecidableEq, Hashable, Repr
+deriving Hashable, Repr
 
 end
+
+@[inline]
+instance : DecidableEq «Sort»
+| .bv a, .bv b
+| .arr a, .arr b => decidable_of_bool (a = b) (by grind)
+| .bv _, .arr _
+| .arr _, .bv _ => isFalse (by grind)
 
 instance {n : Nat} : OfNat BVSort n where
   ofNat := .mk n
@@ -75,42 +83,39 @@ inductive ConstTag : Type where
 | const
 deriving DecidableEq, Hashable, Repr
 
+-- set_option profiler.threshold 1 in
+-- set_option profiler true in
 -- set_option trace.Meta.synthInstance true in
 @[flatten Valaig.Btor2.Op Idx]
 inductive Raw.Op : (sort : «Sort») -> Type where
--- Although we don't have to store the width of predicate input arguments as it
--- is present within them, we choose to as it means the arguments have the same
--- alignment within the struct as the other operators and we might as well use
--- the space to carry information. For iff/implies we add padding to the same effect.
-
 -- Unary predicates
-| redand  (n : BVSort) (x : Op n) : Op (.bv 1)
-| redor   (n : BVSort) (x : Op n) : Op (.bv 1)
-| redxor  (n : BVSort) (x : Op n) : Op (.bv 1)
+| redand  {n : BVSort} (x : Op n) : Op (.bv 1)
+| redor   {n : BVSort} (x : Op n) : Op (.bv 1)
+| redxor  {n : BVSort} (x : Op n) : Op (.bv 1)
 
 -- Binary predicates
-| iff     ⦃_ : Unit⦄ (x y : Op (.bv 1)) : Op (.bv 1)
-| implies ⦃_ : Unit⦄ (x y : Op (.bv 1)) : Op (.bv 1)
-| eq      (s : «Sort») (x y : Op s) : Op (.bv 1)
-| neq     (s : «Sort») (x y : Op s) : Op (.bv 1)
+| iff     (x y : Op (.bv 1)) : Op (.bv 1)
+| implies (x y : Op (.bv 1)) : Op (.bv 1)
+| eq      {s : «Sort»} (x y : Op s) : Op (.bv 1)
+| neq     {s : «Sort»} (x y : Op s) : Op (.bv 1)
 
-| ugt     (n : BVSort) (x y : Op n) : Op (.bv 1)
-| sgt     (n : BVSort) (x y : Op n) : Op (.bv 1)
-| ugte    (n : BVSort) (x y : Op n) : Op (.bv 1)
-| sgte    (n : BVSort) (x y : Op n) : Op (.bv 1)
-| ult     (n : BVSort) (x y : Op n) : Op (.bv 1)
-| slt     (n : BVSort) (x y : Op n) : Op (.bv 1)
-| ulte    (n : BVSort) (x y : Op n) : Op (.bv 1)
-| slte    (n : BVSort) (x y : Op n) : Op (.bv 1)
+| ugt     {n : BVSort} (x y : Op n) : Op (.bv 1)
+| sgt     {n : BVSort} (x y : Op n) : Op (.bv 1)
+| ugte    {n : BVSort} (x y : Op n) : Op (.bv 1)
+| sgte    {n : BVSort} (x y : Op n) : Op (.bv 1)
+| ult     {n : BVSort} (x y : Op n) : Op (.bv 1)
+| slt     {n : BVSort} (x y : Op n) : Op (.bv 1)
+| ulte    {n : BVSort} (x y : Op n) : Op (.bv 1)
+| slte    {n : BVSort} (x y : Op n) : Op (.bv 1)
 
-| uaddo   (n : BVSort) (x y : Op n) : Op (.bv 1)
-| saddo   (n : BVSort) (x y : Op n) : Op (.bv 1)
-| udivo   (n : BVSort) (x y : Op n) : Op (.bv 1)
-| sdivo   (n : BVSort) (x y : Op n) : Op (.bv 1)
-| umulo   (n : BVSort) (x y : Op n) : Op (.bv 1)
-| smulo   (n : BVSort) (x y : Op n) : Op (.bv 1)
-| usubo   (n : BVSort) (x y : Op n) : Op (.bv 1)
-| ssubo   (n : BVSort) (x y : Op n) : Op (.bv 1)
+| uaddo   {n : BVSort} (x y : Op n) : Op (.bv 1)
+| saddo   {n : BVSort} (x y : Op n) : Op (.bv 1)
+| udivo   {n : BVSort} (x y : Op n) : Op (.bv 1)
+| sdivo   {n : BVSort} (x y : Op n) : Op (.bv 1)
+| umulo   {n : BVSort} (x y : Op n) : Op (.bv 1)
+| smulo   {n : BVSort} (x y : Op n) : Op (.bv 1)
+| usubo   {n : BVSort} (x y : Op n) : Op (.bv 1)
+| ssubo   {n : BVSort} (x y : Op n) : Op (.bv 1)
 
 -- Nil
 | one     (n : BVSort) : Op n
@@ -150,18 +155,16 @@ inductive Raw.Op : (sort : «Sort») -> Type where
 | srem    (n : BVSort) (x y : Op n) : Op n
 | sub     (n : BVSort) (x y : Op n) : Op n
 
-| ite (n : BVSort) (c : Op (.bv 1)) (t f : Op n) : Op n
--- TODO: This ends up storing two sorts in the constructor and requires an add on lookup
--- which we could potentially avoid
-| concat (n m : BVSort) (x : Op n) (y : Op m) : Op (n + m)
+| ite     (n : BVSort) (c : Op (.bv 1)) (t f : Op n) : Op n
+| concat  (out : BVSort) {n m : BVSort} (x : Op n) (y : Op m) {h : n + m = out} : Op out
 
 -- Array
-| read (s : ArraySort) (arr : Op s) (idx : Op s.idx) : Op s.elem
-| write (s : ArraySort) (arr : Op s) (idx : Op s.idx) (val : Op s.elem) : Op s
+| read    (s : ArraySort) (arr : Op s) (idx : Op s.idx) : Op s.elem
+| write   (s : ArraySort) (arr : Op s) (idx : Op s.idx) (val : Op s.elem) : Op s
 
 -- Leaves
-| const (n : BVSort) (val : n.Value) (tag : ConstTag) : Op n
-| input (s : «Sort») : Op s
+| const   (n : BVSort) (val : n.Value) (tag : ConstTag) : Op n
+| input   (s : «Sort») : Op s
 -- We encode state arguments with Idx directly as next does not have the same ordering
 -- requirement as other fields and Lean's nested inductive support prevents us having
 -- Option Op parameters
@@ -180,7 +183,10 @@ instance {op : Op} {map : Data.ArrayMap Btor2.Idx Btor2.Op} : Decidable (op.args
   cases op
   <;> infer_instance
 
-instance {op : Op} {map : Data.ArrayMap Btor2.Idx Btor2.Op} : Decidable (op.argsMatching map) := by
+open Data.Class.DecidableExists in
+instance {a : «Sort»} : Matcher (a = .bv ·) (match a with | .bv bv => bv | _ => none) (fun _ _ => True) where
+
+instance {op : @& Op} {map : @& Data.ArrayMap Idx Op} : Decidable (op.argsMatching map) := by
   unfold Op.argsMatching
   cases op
   <;> infer_instance

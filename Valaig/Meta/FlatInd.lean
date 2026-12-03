@@ -148,20 +148,24 @@ where
 
       markUses ctor (i + 1) bvars
 
-def telescope {α : Type} (ctor : Constructor) (f : Array (Binder × Expr) -> Instance -> M α) (keepUnused := false) : M α :=
+/--
+  Instantiate fresh variables for each argument in the constructor, then call a callback with
+  the array of used arguments, unused arguments and result type.
+-/
+def telescope {α : Type} (ctor : Constructor) (f : Array (Binder × Expr) -> Array (Binder × Expr) -> Instance -> M α) : M α :=
   go
 
 where
-  go (args : Array (Binder × Expr) := #[]) (subst : Array Expr := #[]) : M α := do
+  go (args unused : Array (Binder × Expr) := #[]) (subst : Array Expr := #[]) : M α := do
     match _ : ctor.args[subst.size]? with
-    | none => f args (ctor.result.instantiateRev subst)
+    | none => f args unused (ctor.result.instantiateRev subst)
     | some b =>
       let b := b.instantiateRev subst
-      if keepUnused ∨ b.used then
-        withLocalDecl b.name b.info b.type fun e =>
-          go (args.push (b, e)) (subst.push e)
-      else
-        go args (subst.push (←mkFreshExprMVar b.type))
+      withLocalDecl b.name b.info b.type fun e =>
+        if b.used then
+          go (args.push (b, e)) unused (subst.push e)
+        else
+          go args (unused.push (b, e)) (subst.push e)
   termination_by ctor.args.size - subst.size
   decreasing_by all_goals grind
 
@@ -178,10 +182,10 @@ def id (ctor : Constructor) : Ident :=
 def flatId (ctor : Constructor) : M Ident :=
   FlatInd.flatId ctor.strName
 
-def flatMatcher (ctor : Constructor) (f : Array (Binder × Expr) -> Instance -> M Expr) :
+def flatMatcher (ctor : Constructor) (f : Array (Binder × Expr) -> Array (Binder × Expr) -> Instance -> M Expr) :
     M (TSyntax ``Parser.Term.matchAlt) :=
-  ctor.telescope fun args res => do
-    let body ← f args res
+  ctor.telescope fun args unused res => do
+    let body ← f args unused res
     let body ← delab body
     let args ← args.mapM fun (arg, _) => `(Parser.Term.argument | $arg.id:ident)
     let lhs := Syntax.mkApp (←`(@$(←ctor.flatId))) (.mk args)
@@ -241,6 +245,26 @@ def withForall (n : Name) (type : Expr) (bi : BinderInfo) (f : Expr -> M Expr) :
     let b ← f e
     mkForallFVars #[e] b (usedOnly := true)
 
+def mkExistsFVars (xs : Array Expr) (body : Expr) (usedOnly : Bool := false) : M Expr := do
+  let bodyIsProp ← isProp body
+  xs.foldrM (init := body) fun var body => do
+    let id := var.fvarId!
+    -- delete unused arguments, except if argument is a proof and expr is prop
+    if usedOnly ∧ ¬(bodyIsProp ∧ (←isProof var)) ∧ ¬body.containsFVar id then
+      return body
+
+    -- Ensure binder type is default
+    let lctx := (← getLCtx).setBinderInfo id .default
+    withLCtx lctx (← getLocalInstances) do
+
+    let pred ← mkLambdaFVars #[var] body
+    mkAppM ``Exists #[pred]
+
+def withExists (n : Name) (type : Expr) (f : Expr -> M Expr) : M Expr :=
+  withLocalDecl n .default type fun e => do
+    let body ← f e
+    mkExistsFVars #[e] body (usedOnly := true)
+
 @[inline]
 def elabCommand (cmd : TSyntax `command) : M Unit :=
   liftCommandElabM <| Elab.Command.elabCommand cmd
@@ -260,7 +284,7 @@ def elabMatcher (name : Ident) (binders : TSyntaxArray ``Parser.Term.bracketedBi
 -/
 def elabFlattenedInd (ind : Inductive) : M Unit := do
   let cases ← ind.ctors.mapM fun c => do
-    c.telescope fun args _ => do
+    c.telescope fun args _ _ => do
       let binders ← args.mapM fun (b, _) => do
         let t ← delab b.type
         binder b.name t b.info
@@ -274,7 +298,7 @@ def elabFlattenedInd (ind : Inductive) : M Unit := do
 def elabComputedParams (ind : Inductive) : M Unit := do
   for h : i in 0...ind.fields.size do
     let cases ← ind.ctors.mapM fun c => do
-      c.flatMatcher fun _ res => do
+      c.flatMatcher fun _ _ res => do
         let some arg := res.args[i]?
           | throwError "Incorrect number of arguments in constructor result"
         return arg
@@ -297,7 +321,7 @@ def elabArgsOrdered (ind : Inductive) : M Unit := do
   withBinder `_idx (←read).indexType .default fun idxBind idx => do
 
   let cases ← ind.ctors.mapM fun c => do
-    c.flatMatcher fun args _ => do
+    c.flatMatcher fun args _ _ => do
       conjTerms <| ←args.filterMapM fun (b, e) => do
         if !b.isInst then
           return none
@@ -322,7 +346,7 @@ def elabArgsInBounds (ind : Inductive) : M Unit := do
   let binders := #[γBind, instMapBind, instExtBind, mapBind]
 
   let cases ← ind.ctors.mapM fun c => do
-    c.flatMatcher fun args _ => do
+    c.flatMatcher fun args _ _ => do
       conjTerms <| ←args.filterMapM fun (b, e) => do
         if !b.isInst then
           return none
@@ -333,9 +357,6 @@ def elabArgsInBounds (ind : Inductive) : M Unit := do
 /--
   Adds predicate to flattened type that requires computed parameters to be consistent with the
   values obtained from their arguments.
-
-  TODO: This doesn't actually check that the different arguments have mutually consistent values,
-  just that they are consistent with the value computed at this node.
 -/
 def elabArgsMatching (ind : Inductive) : M Unit := do
   let indexType := (←read).indexType
@@ -349,22 +370,20 @@ def elabArgsMatching (ind : Inductive) : M Unit := do
   let binders := #[γBind, instMapBind, instExtBind, mapBind]
 
   let cases ← ind.ctors.mapM fun c => do
-    c.flatMatcher fun args _ => do
-      conjTerms <| Array.flatten <| ←args.filterMapM fun (b, e) =>
-        b.inst.mapM fun args => do
-          let hType ← mkAppM ``Membership.mem #[extView, e]
+    c.flatMatcher fun args unused _ => do
+      mkExistsFVars (unused.map (·.snd)) (usedOnly := true) <| ←
+        conjTerms <| Array.flatten <| ←args.filterMapM fun (b, e) =>
+          b.inst.mapM fun args => do
+            let hType ← mkAppM ``Membership.mem #[extView, e]
 
-          let mut equalities := #[]
-          for h : i in 0...args.args.size do
-            let computed := args.args[i]
-            if computed.hasMVar then
-              continue
-
-            equalities := equalities.push <| ←withForall `_h hType .default fun h => do
-              let val ← mkAppM ``getElem #[extView, e, h]
-              let stored ← mkAppM (←flatNameC ind.fields[i]!.name) #[val]
-              mkEq stored computed
-          return equalities
+            let mut equalities := #[]
+            for h : i in 0...args.args.size do
+              let computed := args.args[i]
+              equalities := equalities.push <| ←withExists `_h hType fun h => do
+                let val ← mkAppM ``getElem #[extView, e, h]
+                let stored ← mkAppM (←flatNameC ind.fields[i]!.name) #[val]
+                mkEq stored computed
+            return equalities
 
   elabMatcher (←flatId "argsMatching") binders (←flatId) (←`(Prop)) cases
 
@@ -395,6 +414,10 @@ def flatten (name : Name) (stx : Syntax) (kind : AttributeKind) : AttrM Unit := 
       let env ← getEnv
       let some (.inductInfo info) := env.find? name
         | throwError s!"Type {name} is not defined or not an inductive."
+
+      if info.numParams > 0 then
+        throwError s!"Inducive parameters are not currently supported"
+
       addFlattenedInductive info flatName idx
     | _ => throwError s!"Unexpected syntax {stx}"
   else
