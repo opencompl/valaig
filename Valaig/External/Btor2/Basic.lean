@@ -175,11 +175,6 @@ instance : DecidableRel Op.argsOrdered :=
     cases op
     <;> infer_instance
 
-instance {op : Op} {map : Data.ArrayMap Btor2.Idx Btor2.Op} : Decidable (op.argsInBounds map) := by
-  unfold Op.argsInBounds
-  cases op
-  <;> infer_instance
-
 open Data.Class.DecidableExists in
 instance {a : «Sort»} : Matcher (a = .bv ·) (match a with | .bv bv => bv | _ => none) (fun _ _ => True) where
 
@@ -201,7 +196,7 @@ structure Btor2 where
   comments : Array String
 
   wf : ∀ {i} (h : i ∈ args),
-    args[i].argsOrdered i ∧ args[i].argsInBounds args ∧ args[i].argsMatching args
+    args[i].argsOrdered i ∧ args[i].argsMatching args
 
 namespace Btor2
 
