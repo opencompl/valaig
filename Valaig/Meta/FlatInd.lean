@@ -306,10 +306,10 @@ def conjTerms (terms : Array Expr) : M Expr :=
   Adds predicate to flattened type that requires instance arguments to be
   ordered before the current index.
 -/
-def mkArgsOrdered (ind : Inductive) : M Unit := do
+def mkOrdered (ind : Inductive) : M Unit := do
   withLocalDecl `idx .default (←indexType) fun idx => do
 
-  mkMatcherInst ((←name) ++ `argsOrdered) (mkSort 0) #[idx] <|
+  mkMatcherInst ((←name) ++ `ordered) (mkSort 0) #[idx] <|
     ←ind.ctors.mapM fun c =>
       c.matchBody fun args _ _ => do
         conjTerms <| ←args.filterMapM fun (b, e) => do
@@ -321,7 +321,7 @@ def mkArgsOrdered (ind : Inductive) : M Unit := do
   Adds predicate to flattened type that requires computed parameters to be consistent with the
   values obtained from their arguments.
 -/
-def mkArgsMatching (ind : Inductive) : M Unit := do
+def mkValidIn (ind : Inductive) : M Unit := do
   withLocalDecl `γ .implicit (mkSort 1) fun γ => do
   withLocalDecl `instMap .instImplicit (←mkAppM ``Valaig.Data.Class.Map #[(←indexType), (←type), γ]) fun instMap => do
   withLocalDecl `instExt .instImplicit (←mkAppOptM ``Valaig.Data.Class.Map.Ext #[(←indexType), (←type), γ, none]) fun instExt => do
@@ -346,7 +346,7 @@ def mkArgsMatching (ind : Inductive) : M Unit := do
             return equalities
 
   let args := #[γ, instMap, instExt, map]
-  mkMatcherInst ((←name) ++ `argsMatching) (mkSort 0) args cases
+  mkMatcherInst ((←name) ++ `validIn) (mkSort 0) args cases
 
 def addFlattenedInductive (info : InductiveVal) (flatName : Ident) (idx : Term) : AttrM Unit := do
   MetaM.run' <| Elab.Term.TermElabM.run' <| do
@@ -362,8 +362,8 @@ def addFlattenedInductive (info : InductiveVal) (flatName : Ident) (idx : Term) 
   mkFlattenedInd ind
   mkMatcher ind
   mkComputedParams ind
-  mkArgsOrdered ind
-  mkArgsMatching ind
+  mkOrdered ind
+  mkValidIn ind
 
 syntax (name := Flatten) "flatten" ident term : attr
 

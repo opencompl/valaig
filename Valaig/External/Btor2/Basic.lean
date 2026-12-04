@@ -63,10 +63,18 @@ deriving DecidableEq, Hashable, Repr, Ord
 
 namespace Idx
 
-instance : LT Idx := ltOfOrd
+instance : LT Idx where lt := (·.idx < ·.idx)
+instance : DecidableLT Idx := fun a b =>
+  decidable_of_bool (a.idx < b.idx) (by simp +instances [instLT])
+
+theorem lt_idx (a b : Idx) :
+    a < b ↔ a.idx < b.idx := by
+  simp +instances [instLT]
+
+grind_pattern lt_idx => a.idx, b.idx, a < b
 
 @[always_inline]
-instance : Data.Class.BijectionC Idx Nat where
+instance instBij : Data.Class.BijectionC Idx Nat where
   map := idx
   inv := ofIdx
 
@@ -167,26 +175,59 @@ inductive Raw.Op : (sort : «Sort») -> Type where
 -- Option Op parameters
 | state (s : «Sort») (init next : Data.Niche.Option Idx) : Op s
 
+namespace Op
+
 deriving instance DecidableEq, Hashable, Repr, Inhabited for Op
 
-instance : DecidableRel Op.argsOrdered :=
+instance : DecidableRel ordered :=
   fun idx op => by
-    unfold Op.argsOrdered
+    unfold Op.ordered
     cases op
     <;> infer_instance
+
+section ext
+variable {γ : Type} [Data.Class.Map Idx Op γ] [Data.Class.Map.Ext γ]
 
 open Data.Class.DecidableExists in
 instance {a : «Sort»} : Matcher (a = .bv ·) (match a with | .bv bv => bv | _ => none) (fun _ _ => True) where
 
-instance {op : @& Op} {map : @& Data.ArrayMap Idx Op} : Decidable (op.argsMatching map) := by
-  unfold Op.argsMatching
+@[specialize]
+instance [Data.Class.Map.DecidableExt γ] {op : @& Op} {map : @& γ} : Decidable (op.validIn map) := by
+  unfold validIn
   cases op
   <;> infer_instance
 
-end Btor2
+private theorem validIn_mono {op : Op} {old new : γ}
+      (mono : (Data.Class.Map.ext old) ≤ (Data.Class.Map.ext new)) (h : op.validIn old) :
+    op.validIn new := by
+  revert h
+  unfold validIn
+  cases op
+  <;> grind
+
+grind_pattern validIn_mono => op.validIn old, (Data.Class.Map.ext old) ≤ (Data.Class.Map.ext new)
+
+end ext
+
+@[local simp, grind =]
+private theorem idx_lt_nextKey_iff_mem {idx : Idx} {map : Data.ArrayMap Idx Op} :
+    idx < map.nextKey ↔ idx ∈ map := by
+  rw [Data.ArrayMap.mem_iff_lt_size]
+  simp [Idx.lt_idx, Data.ArrayMap.nextKey_eq]
+
+@[simp, grind .]
+private theorem ordered_nextKey_of_validIn {op : Op} {map : Data.ArrayMap Idx Op}
+     (h : op.validIn map) :
+    op.ordered map.nextKey := by
+  revert h
+  unfold ordered validIn
+  cases op
+  <;> grind
+
+end Btor2.Op
 
 structure Btor2 where
-  args : Data.ArrayMap Btor2.Idx Btor2.Op
+  ops : Data.ArrayMap Btor2.Idx Btor2.Op
 
   outputs : Array Btor2.NamedIdx
   bads : Array Btor2.NamedIdx
@@ -195,13 +236,12 @@ structure Btor2 where
   symbols : Std.HashMap Btor2.Idx String
   comments : Array String
 
-  wf : ∀ {i} (h : i ∈ args),
-    args[i].argsOrdered i ∧ args[i].argsMatching args
+  wf : ∀ i (h : i ∈ ops), ops[i].ordered i ∧ ops[i].validIn ops
 
 namespace Btor2
 
 def empty : Btor2 where
-  args := .empty
+  ops := .empty
 
   outputs := #[]
   bads := #[]
@@ -214,5 +254,53 @@ def empty : Btor2 where
 
 instance : Inhabited Btor2 where
   default := empty
+
+@[always_inline]
+def size (btor : Btor2) : Nat :=
+  btor.ops.size
+
+instance instMem : Membership Idx Btor2 where
+  mem btor idx := idx ∈ btor.ops
+
+instance : DecidableRel instMem.mem := by
+  simp +instances only [instMem]
+  infer_instance
+
+instance instGetElem? : GetElem? Btor2 Idx Op Membership.mem where
+  getElem btor idx h := btor.ops[idx]'h
+  getElem? btor idx := btor.ops[idx]?
+
+instance : LawfulGetElem Btor2 Idx Op Membership.mem where
+  getElem?_def := by simp +instances only [instGetElem?, getElem?_def, instMem]; simp
+
+instance : Data.Class.Map Idx Op Btor2 where
+instance : Data.Class.Map.Ext Btor2 where
+  ext e := Data.Class.Map.ext e.ops
+
+instance : Data.Class.Map.DecidableExt Btor2 := by
+  simp only [Data.Class.Map.DecidableExt, Data.Class.Map.ext]
+  infer_instance
+
+variable {btor : Btor2}
+
+@[local grind =, local grind =_]
+theorem validIn_iff_validIn_ops {op : Op} :
+    op.validIn btor ↔ op.validIn btor.ops := by
+  unfold Op.validIn
+  simp +instances only [instExtIdxOp]
+
+@[always_inline]
+def push (btor : Btor2) (op : Op) (valid : op.validIn btor) : Btor2 :=
+  { btor with
+    ops := btor.ops.push op
+    wf i h1 := by have := btor.wf; grind
+  }
+
+@[always_inline]
+def push? (btor : Btor2) (op : Op) : Option Btor2 :=
+  if h : op.validIn btor then
+    btor.push op h
+  else
+    none
 
 end Valaig.Btor2

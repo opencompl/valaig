@@ -43,7 +43,7 @@ theorem size_ext :
 instance : Map.Empty (Array α) where
   empty := .emptyWithCapacity
 
-@[simp, grind =]
+@[simp, grind norm]
 theorem map_empty_eq (n : Nat) :
     (Map.empty n : Array α) = .emptyWithCapacity n := by
   rfl
@@ -108,7 +108,7 @@ theorem getElem_insertD {idx' : Nat} h :
 instance : Map.InsertD (Array α) where
   insertD := insertD
 
-@[simp, grind =]
+@[simp, grind norm]
 theorem map_insertD_eq :
     Map.insertD arr idx val default = insertD arr idx val default := by
   rfl
@@ -121,13 +121,13 @@ instance : Map.Push (Array α) where
   nextKey a := a.size
   push a v := a.push v
 
-@[simp, grind =]
+@[simp, grind norm]
 theorem map_nextKey_push_eq :
     Map.Push.nextKey arr = arr.size := by
   rfl
 
-@[simp, grind =]
-theorem map_push_eq :
+@[simp, grind norm]
+theorem map_push_eq {val : α} :
     Map.push arr val = arr.push val := by
   rfl
 
@@ -152,11 +152,18 @@ end Array
 abbrev ArrayMap (α β : Type _) [Class.Injection α Nat] : Type _ :=
   InjKeyMap α (Array β)
 
-@[simp, grind =]
-theorem ArrayMap.nextKey_push_eq {α β : Type _} [bij : Class.Bijection α Nat] (arr : ArrayMap α β):
-    Class.Map.Push.nextKey arr = bij.inv arr.size := by
-  simp only [Class.Map.Push.nextKey, InjMap.nextKey_eq_nextKey_raw, InjMap.size_eq_size_raw]
-  simp only [Class.Map.size, Array.size_ext]
+theorem ArrayMap.nextKey_eq {α β : Type _} [bij : Class.Bijection α Nat] (arr : ArrayMap α β):
+    (Class.Map.Push.nextKey arr) = bij.inv arr.size := by
+  simp only [Class.Map.Push.nextKey, InjMap.map_nextKey_raw]
+  grind
+
+grind_pattern ArrayMap.nextKey_eq => Class.Map.Push.nextKey arr, arr.size
+
+@[grind =_]
+theorem ArrayMap.mem_iff_lt_size {α β : Type _} [bij : Class.Bijection α Nat] {arr : ArrayMap α β} {key : α} :
+    key ∈ arr ↔ bij.map key < arr.size := by
+  simp only [InjMap.mem_ext, InjMap.mem_ext_raw, Class.Injection.map]
+  grind
 
 /--
   A wrapper around `Array` that allows treating it like a map from key to value as long as
