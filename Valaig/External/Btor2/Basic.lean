@@ -40,6 +40,9 @@ instance : DecidableEq «Sort»
 instance {n : Nat} : OfNat BVSort n where
   ofNat := .mk n
 
+instance : Coe Nat BVSort where
+  coe := .mk
+
 instance : Coe BVSort «Sort» where
   coe := .bv
 
@@ -55,6 +58,13 @@ abbrev «Sort».Value : «Sort» -> Type
 
 abbrev ArraySort.Value (arr : ArraySort) : Type :=
   «Sort».Value arr
+
+instance : ToString «Sort» where
+  toString := go
+where
+  go : «Sort» -> String
+  | .bv n => s!"bv {n.width}"
+  | .arr { idx, elem } => s!"array ({go idx}) -> ({go elem})"
 
 structure Idx where
   ofIdx ::
@@ -80,6 +90,7 @@ instance instBij : Data.Class.BijectionC Idx Nat where
 
 end Idx
 
+@[ext, grind ext]
 structure NamedIdx where
   idx : Idx
   name : String
@@ -227,7 +238,7 @@ private theorem ordered_nextKey_of_validIn {op : Op} {map : Data.ArrayMap Idx Op
 end Btor2.Op
 
 structure Btor2 where
-  ops : Data.ArrayMap Btor2.Idx Btor2.Op
+  nodes : Data.ArrayMap Btor2.Idx Btor2.Op
 
   outputs : Array Btor2.NamedIdx
   bads : Array Btor2.NamedIdx
@@ -236,12 +247,17 @@ structure Btor2 where
   symbols : Std.HashMap Btor2.Idx String
   comments : Array String
 
-  wf : ∀ i (h : i ∈ ops), ops[i].ordered i ∧ ops[i].validIn ops
+  wf : ∀ i (h : i ∈ nodes), nodes[i].ordered i ∧ nodes[i].validIn nodes := by grind
+  houtputs : ∀ i ∈ outputs, i.idx ∈ nodes := by grind
+  hbads : ∀ i ∈ bads, i.idx ∈ nodes := by grind
+  hconstraints : ∀ i ∈ constraints, i.idx ∈ nodes := by grind
 
 namespace Btor2
 
+attribute [local grind .] wf houtputs hbads hconstraints
+
 def empty : Btor2 where
-  ops := .empty
+  nodes := .empty
 
   outputs := #[]
   bads := #[]
@@ -257,25 +273,35 @@ instance : Inhabited Btor2 where
 
 @[always_inline]
 def size (btor : Btor2) : Nat :=
-  btor.ops.size
+  btor.nodes.size
+
+@[always_inline]
+def nextIdx (btor : Btor2) : Idx :=
+  btor.nodes.nextKey
 
 instance instMem : Membership Idx Btor2 where
-  mem btor idx := idx ∈ btor.ops
+  mem btor idx := idx ∈ btor.nodes
 
+@[local grind =]
+theorem mem_iff_mem_nodes {idx : Idx} {btor : Btor2} :
+    idx ∈ btor ↔ idx ∈ btor.nodes := by
+  rfl
+
+@[inline]
 instance : DecidableRel instMem.mem := by
   simp +instances only [instMem]
   infer_instance
 
 instance instGetElem? : GetElem? Btor2 Idx Op Membership.mem where
-  getElem btor idx h := btor.ops[idx]'h
-  getElem? btor idx := btor.ops[idx]?
+  getElem btor idx h := btor.nodes[idx]'h
+  getElem? btor idx := btor.nodes[idx]?
 
 instance : LawfulGetElem Btor2 Idx Op Membership.mem where
   getElem?_def := by simp +instances only [instGetElem?, getElem?_def, instMem]; simp
 
 instance : Data.Class.Map Idx Op Btor2 where
 instance : Data.Class.Map.Ext Btor2 where
-  ext e := Data.Class.Map.ext e.ops
+  ext e := Data.Class.Map.ext e.nodes
 
 instance : Data.Class.Map.DecidableExt Btor2 := by
   simp only [Data.Class.Map.DecidableExt, Data.Class.Map.ext]
@@ -284,23 +310,56 @@ instance : Data.Class.Map.DecidableExt Btor2 := by
 variable {btor : Btor2}
 
 @[local grind =, local grind =_]
-theorem validIn_iff_validIn_ops {op : Op} :
-    op.validIn btor ↔ op.validIn btor.ops := by
+theorem validIn_iff_validIn_nodes {op : Op} :
+    op.validIn btor ↔ op.validIn btor.nodes := by
   unfold Op.validIn
   simp +instances only [instExtIdxOp]
 
 @[always_inline]
-def push (btor : Btor2) (op : Op) (valid : op.validIn btor) : Btor2 :=
+def add (btor : Btor2) (op : Op) (valid : op.validIn btor := by grind) : Btor2 × Idx :=
+  let idx := btor.nextIdx
+  let btor := {
+    btor with
+    nodes := btor.nodes.push op
+    wf := by grind
+    houtputs := by grind
+    hbads := by grind
+    hconstraints := by grind
+  }
+  (btor, idx)
+
+@[always_inline]
+def add? (btor : Btor2) (op : Op) : Btor2 × Option Idx :=
+  if h : op.validIn btor then
+    btor.add op h |>.map id some
+  else
+    (btor, none)
+
+@[always_inline]
+def addOutput (btor : Btor2) (idx : Idx) (name : String) (mem : idx ∈ btor := by grind) : Btor2 :=
   { btor with
-    ops := btor.ops.push op
-    wf i h1 := by have := btor.wf; grind
+    outputs := btor.outputs.push { idx, name }
+    houtputs := by grind
   }
 
 @[always_inline]
-def push? (btor : Btor2) (op : Op) : Option Btor2 :=
-  if h : op.validIn btor then
-    btor.push op h
-  else
-    none
+def addBad (btor : Btor2) (idx : Idx) (name : String) (mem : idx ∈ btor := by grind) : Btor2 :=
+  { btor with
+    bads := btor.bads.push { idx, name }
+    hbads := by grind
+  }
+
+@[always_inline]
+def addConstraint (btor : Btor2) (idx : Idx) (name : String) (mem : idx ∈ btor := by grind) : Btor2 :=
+  { btor with
+    constraints := btor.constraints.push { idx, name }
+    hconstraints := by grind
+  }
+
+def addSymbol (btor : Btor2) (idx : Idx) (symb : String) : Btor2 :=
+  { btor with symbols := btor.symbols.insert idx symb }
+
+def addComment (btor : Btor2) (comment : String) : Btor2 :=
+  { btor with comments := btor.comments.push comment }
 
 end Valaig.Btor2
