@@ -193,7 +193,7 @@ namespace Op
 deriving instance DecidableEq, Hashable, Repr, Inhabited for Op
 
 instance : DecidableRel ordered :=
-  fun idx op => by
+  fun op idx => by
     unfold Op.ordered
     cases op
     <;> infer_instance
@@ -236,6 +236,12 @@ private theorem ordered_nextKey_of_validIn {op : Op} {map : Data.ArrayMap Idx Op
   unfold ordered validIn
   cases op
   <;> grind
+
+instance : Coe Op Tag where
+  coe := tag
+
+instance : ToString Tag where
+  toString := Tag.toString
 
 end Btor2.Op
 

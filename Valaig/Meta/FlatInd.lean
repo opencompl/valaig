@@ -8,10 +8,18 @@ public import Lean.Meta.Constructions
 public import Lean.Meta.Constructions.CtorIdx
 public import Lean.Meta.Constructions.CtorElim
 
-public section
 namespace Veir.Meta.FlatInd
 
 open Lean Meta
+
+structure Matcher where
+  type : Name
+  dependent : Bool
+deriving Repr, Inhabited, BEq, Hashable
+
+structure State where
+  matcherCache : Std.HashMap Matcher Expr := .emptyWithCapacity
+deriving Repr, Inhabited
 
 structure Info where
   origName : Name
@@ -20,19 +28,29 @@ structure Info where
   indexType : Expr
 deriving Repr, Inhabited
 
-abbrev M := ReaderT Info Elab.Term.TermElabM
+variable {M : Type -> Type} [Monad M] [MonadReaderOf Info M] [MonadLiftT Elab.Term.TermElabM M]
+variable [MonadError M] [MonadControlT MetaM M] [MonadLiftT MetaM M] [MonadEnv M] [MonadAttach M]
+variable [MonadLCtx M] [MonadLiftT CoreM M] [MonadStateOf State M]
 
+@[inline]
 def name : M Name := do
   return (←read).flatName
 
-def matcherName (dependent : Bool := false) : M Name := do
-  return (←name) ++ (if dependent then `match_dep else `match_nondep)
+@[inline]
+def tagName : M Name := do
+  return (←name) ++ `Tag
 
+@[inline]
 def indexType : M Expr := do
   return (←read).indexType
 
+@[inline]
 def type : M Expr := do
   return mkConst (←name)
+
+@[inline]
+def tagType : M Expr := do
+  return mkConst (←tagName)
 
 structure Instance where
   args : Array Expr
@@ -135,6 +153,9 @@ where
 def fullName (ctor : Constructor) : M Name := do
   return (←FlatInd.name).mkStr ctor.name
 
+def tagName (ctor : Constructor) : M Name := do
+  return (←FlatInd.tagName).mkStr ctor.name
+
 /--
   Instantiate fresh variables for each argument in the constructor, then call a callback with
   the array of used arguments, unused arguments and result type.
@@ -199,9 +220,6 @@ where
       foldType b <| binders.push { name, type, info }
     | _ => binders
 
-def fieldName (ind : Inductive) (i : Nat) : M Name := do
-  return (←name) ++ ind.fields[i]!.name
-
 end Inductive
 
 def mkExistsFVars (xs : Array Expr) (body : Expr) (usedOnly : Bool := false) : M Expr := do
@@ -224,6 +242,17 @@ def withExists (n : Name) (type : Expr) (f : Expr -> M Expr) : M Expr :=
     let body ← f e
     mkExistsFVars #[e] body (usedOnly := true)
 
+variable [MonadReaderOf Inductive M]
+
+def fieldName (i : Nat) : M Name :=
+  return (←name) ++ (←read).fields[i]!.name
+
+def ctors : M (Array Constructor) :=
+  return (←read).ctors
+
+def fields : M (Array Binder) :=
+  return (←read).fields
+
 def mkInductive (name : Name) (type : Expr) (ctors : List Lean.Constructor) : M Unit := do
   addDecl (.inductDecl [] 0 [{ name, type, ctors }] false)
   compileDecls #[name]
@@ -236,30 +265,30 @@ def mkInductive (name : Name) (type : Expr) (ctors : List Lean.Constructor) : M 
   mkBelow name
   mkBRecOn name
 
-/--
-  Adds the main flattened type with matching constructors.
--/
-def mkFlattenedInd (ind : Inductive) : M Unit := do
-  mkInductive (←name) (mkSort 1) <| ← Std.IterM.toList <| ind.ctors.iter.mapM fun c => do
-    c.telescope fun args _ _ => do
-      let type ← args.foldrM (init := ←type) fun (_, e) body =>
-        mkForallFVars #[e] body
-      return { name := ←c.fullName, type }
+def matcher (type : Name) (dependent : Bool := false) : M Expr := do
+  if let some expr := (←get).matcherCache[({ type, dependent } : Matcher)]? then
+    return expr
 
-def mkMatcher (ind : Inductive) (dependent : Bool := false) : M Unit := do
-  let lhss ← Std.IterM.toList <| ind.ctors.iter.mapM fun c => do
-    c.telescope fun args _ _ =>
+  let env ← getEnv
+  let some (.inductInfo info) := env.find? type
+    | throwError s!"Type {type} is not defined or not an inductive."
+
+  let lhss ← info.ctors.mapM fun ctor => do
+    let some (.ctorInfo ctorInfo) := env.find? ctor
+      | throwError s!"Constructor {ctor} is not defined."
+
+    forallTelescope ctorInfo.type fun args _ => do
       return {
         ref := ←getRef
-        fvarDecls := ← Std.IterM.toList <| args.iter.mapM (·.snd.fvarId!.getDecl)
-        patterns := [.ctor (←c.fullName) [] [] (Std.Iter.toList <| args.iter.map (.var ·.snd.fvarId!))]
+        fvarDecls := ←Std.IterM.toList <| args.iter.mapM (·.fvarId!.getDecl)
+        patterns := [.ctor ctor [] [] (Std.Iter.toList <| args.iter.map (.var ·.fvarId!))]
       }
 
-  let matchType ← withLocalDecl `x BinderInfo.default (←type) fun x =>
+  let matchType ← withLocalDecl `x BinderInfo.default (mkConst type) fun x =>
     mkForallFVars #[x] (mkConst ``Unit)
 
   let res ← Match.mkMatcher {
-    matcherName := ←matcherName dependent
+    matcherName := type ++ if dependent then `match_dep else `match_nondep
     matchType
     discrInfos  := #[if dependent then ⟨`h⟩ else {}]
     lhss
@@ -267,13 +296,37 @@ def mkMatcher (ind : Inductive) (dependent : Bool := false) : M Unit := do
   }
   res.addMatcher
 
-def mkMatcherInst (name : Name) (type : Expr) (args : Array Expr) (cases : Array Expr) : M Unit := do
-  withLocalDecl `x .default (←FlatInd.type) fun x => do
+  modify fun s => { s with matcherCache := s.matcherCache.insert { type, dependent } res.matcher }
+  return res.matcher
 
-  let motive := mkLambda `_ .default (←FlatInd.type) type
-  let body ← mkAppM (←matcherName) (#[motive, x] ++ cases)
-  let value ← mkLambdaFVars (args.push x) body
+def mkMatch (type : Name) (result : Expr) (cases : Array Expr) : M Expr := do
+  withLocalDecl `x .default (mkConst type) fun x => do
+  let m ← matcher type
 
+  let motive := mkLambda `_ .default (mkConst type) result
+  let body ← mkAppM' m (#[motive, x] ++ cases)
+  mkLambdaFVars #[x] body
+
+def matchTelescope (type : Name) (result : Expr) (f : ConstructorVal -> Array Expr -> Expr -> M Expr) : M Expr := do
+  let env ← getEnv
+  let some (.inductInfo info) := env.find? type
+    | throwError s!"Type {type} is not defined or not an inductive."
+
+  let cases ← Std.IterM.toArray <| info.ctors.iter.mapM fun ctor => do
+    let some (.ctorInfo ctorInfo) := env.find? ctor
+      | throwError s!"Constructor {ctor} is not defined."
+    forallTelescope ctorInfo.type fun args res => do
+      let empty := args.isEmpty
+      let res ← f ctorInfo args res
+      -- Constructors with no args seem to want a single unit param
+      if empty then
+        return mkLambda `_ .default (mkConst ``Unit) res
+      mkLambdaFVars args res
+
+  mkMatch type result cases
+
+def mkDecl (name : Name) (fvars : Array Expr) (body : Expr) : M Unit := do
+  let value ← mkLambdaFVars fvars body
   addAndCompile <| .defnDecl {
     name
     levelParams := []
@@ -284,17 +337,64 @@ def mkMatcherInst (name : Name) (type : Expr) (args : Array Expr) (cases : Array
   }
 
 /--
+  Adds the main flattened type with matching constructors.
+-/
+def mkFlattenedInd : M Unit := do
+  mkInductive (←name) (mkSort 1) <| ← Std.IterM.toList <| (←ctors).iter.mapM fun c => do
+    c.telescope fun args _ _ => do
+      let type ← args.foldrM (init := ←type) fun (_, e) body =>
+        mkForallFVars #[e] body
+      return { name := ←c.fullName, type }
+
+/--
+  Adds a `Tag` type which has had all parameters erased.
+-/
+def mkTagInd : M Unit := do
+  let type := mkConst (←tagName)
+  mkInductive (←tagName) (mkSort 1) <| ← Std.IterM.toList <| (←ctors).iter.mapM fun c => do
+      return { name := ←c.tagName, type }
+
+/--
+  Convert the flattened type to the equivalent `Tag` constructor.
+-/
+def mkToTag : M Unit := do
+  withLocalDecl `x .default (←type) fun x => do
+
+  let m ← matchTelescope (←name) (←tagType) <| fun c _ _ =>
+    return mkConst (c.name.replacePrefix (←name) (←tagName))
+
+  mkDecl ((←name) ++ `tag) #[x] (←mkAppM' m #[x])
+
+/--
+  Convert the tag type to the equivalent string.
+-/
+def mkTagToString : M Unit := do
+  withLocalDecl `tag .default (←tagType) fun tag => do
+
+  let m ← matchTelescope (←tagName) (mkConst ``String) <| fun c _ _ => do
+    let (.str _ name) := c.name
+      | throwError s!"Unexpected anonymous name in {c.name}"
+    return mkStrLit name
+
+  mkDecl ((←tagName) ++ `toString) #[tag] (←mkAppM' m #[tag])
+
+/--
   Adds getters for each of the arguments to the original type, computing them from the
   stored values.
 -/
-def mkComputedParams (ind : Inductive) : M Unit := do
-  for h : i in 0...ind.fields.size do
-    mkMatcherInst (←ind.fieldName i) ind.fields[i].type #[] <|
-      ←ind.ctors.mapM fun c =>
+def mkComputedParams : M Unit := do
+  let fields ← fields
+  for h : i in 0...fields.size do
+    withLocalDecl `x .default (←type) fun x => do
+
+    let m ← mkMatch (←name) fields[i].type <|
+      ←(←ctors).mapM fun c =>
         c.matchBody fun _ _ res => do
           let some arg := res.args[i]?
             | throwError "Incorrect number of arguments in constructor result"
           return arg
+
+    mkDecl (←fieldName i) #[x] (←mkAppM' m #[x])
 
 def conjTerms (terms : Array Expr) : M Expr :=
   if _ : terms.size = 0 then
@@ -306,44 +406,48 @@ def conjTerms (terms : Array Expr) : M Expr :=
   Adds predicate to flattened type that requires instance arguments to be
   ordered before the current index.
 -/
-def mkOrdered (ind : Inductive) : M Unit := do
+def mkOrdered : M Unit := do
+  withLocalDecl `x .default (←type) fun x => do
   withLocalDecl `idx .default (←indexType) fun idx => do
 
-  mkMatcherInst ((←name) ++ `ordered) (mkSort 0) #[idx] <|
-    ←ind.ctors.mapM fun c =>
+  let m ← mkMatch (←name) (mkSort 0) <|
+    ←(←ctors).mapM fun c =>
       c.matchBody fun args _ _ => do
         conjTerms <| ←args.filterMapM fun (b, e) => do
           if !b.isInst then
             return none
           mkLt e idx
 
+  mkDecl ((←name) ++ `ordered) #[x, idx] (←mkAppM' m #[x])
+
 /--
   Adds predicate to flattened type that requires computed parameters to be consistent with the
   values obtained from their arguments.
 -/
-def mkValidIn (ind : Inductive) : M Unit := do
+def mkValidIn : M Unit := do
   withLocalDecl `γ .implicit (mkSort 1) fun γ => do
   withLocalDecl `instMap .instImplicit (←mkAppM ``Valaig.Data.Map #[(←indexType), (←type), γ]) fun instMap => do
   withLocalDecl `map .default γ fun map => do
+  withLocalDecl `x .default (←type) fun x => do
 
-  let cases ← ind.ctors.mapM fun c => do
-    c.matchBody fun args unused _ => do
-      mkExistsFVars (unused.map (·.snd)) (usedOnly := true) <| ←
-        conjTerms <| Array.flatten <| ←args.filterMapM fun (b, e) =>
-          b.inst.mapM fun args => do
-            let hType ← mkAppM ``Membership.mem #[map, e]
+  let m ← mkMatch (←name) (mkSort 0) <|
+    ←(←ctors).mapM fun c => do
+      c.matchBody fun args unused _ => do
+        mkExistsFVars (unused.map (·.snd)) (usedOnly := true) <| ←
+          conjTerms <| Array.flatten <| ←args.filterMapM fun (b, e) =>
+            b.inst.mapM fun args => do
+              let hType ← mkAppM ``Membership.mem #[map, e]
 
-            let mut equalities := #[]
-            for h : i in 0...args.args.size do
-              let computed := args.args[i]
-              equalities := equalities.push <| ←withExists `_h hType fun h => do
-                let val ← mkAppM ``getElem #[map, e, h]
-                let stored ← mkAppM (←ind.fieldName i) #[val]
-                mkEq stored computed
-            return equalities
+              let mut equalities := #[]
+              for h : i in 0...args.args.size do
+                let computed := args.args[i]
+                equalities := equalities.push <| ←withExists `_h hType fun h => do
+                  let val ← mkAppM ``getElem #[map, e, h]
+                  let stored ← mkAppM (←fieldName i) #[val]
+                  mkEq stored computed
+              return equalities
 
-  let args := #[γ, instMap, map]
-  mkMatcherInst ((←name) ++ `validIn) (mkSort 0) args cases
+  mkDecl ((←name) ++ `validIn) #[γ, instMap, map, x] (←mkAppM' m #[x])
 
 def addFlattenedInductive (info : InductiveVal) (flatName : Ident) (idx : Term) : AttrM Unit := do
   MetaM.run' <| Elab.Term.TermElabM.run' <| do
@@ -352,15 +456,20 @@ def addFlattenedInductive (info : InductiveVal) (flatName : Ident) (idx : Term) 
   let numArgs := info.numParams + info.numIndices
   let indexType ← instantiateMVars <| ← Elab.Term.elabType idx
   let cfg : Info := { origName, flatName, numArgs, indexType }
+
   ReaderT.run (r := cfg) do
-
   let ind ← Inductive.fromInfo info
+  ReaderT.run (r := ind) do
+  StateT.run' (s := ({} : State)) do
 
-  mkFlattenedInd ind
-  mkMatcher ind
-  mkComputedParams ind
-  mkOrdered ind
-  mkValidIn ind
+  mkFlattenedInd
+  mkComputedParams
+  mkOrdered
+  mkValidIn
+
+  mkTagInd
+  mkToTag
+  mkTagToString
 
 syntax (name := Flatten) "flatten" ident term : attr
 
