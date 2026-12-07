@@ -176,7 +176,7 @@ theorem mem_iter {var : Var} :
     var ∈ aig.iter.toList ↔ var ∈ aig.nodes := by
   simp only [toList_iter, List.mem_ofFn]
   constructor
-  · grind [validIn_iff]
+  · grind
   · intro h
     exists ⟨var.idx, by grind⟩
 

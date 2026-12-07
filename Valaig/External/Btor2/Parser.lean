@@ -1,7 +1,7 @@
 module
 
 public import Valaig.External.Btor2.Basic
-public import Valaig.Data.ArrayMap
+public import Valaig.Data.Map.Array
 public import Std.Internal.Parsec
 
 public section

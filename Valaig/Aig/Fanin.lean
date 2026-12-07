@@ -328,34 +328,34 @@ variable {wf : aig.WF}
 include wf
 
 @[simp]
-theorem validIn_of_mem_fi_WF (mem : var ∈ aig.FI root reset) :
-    var.validIn aig := by
+theorem mem_of_mem_fi_WF (mem : var ∈ aig.FI root reset) :
+    var ∈ aig := by
   induction mem <;> grind
 
-grind_pattern validIn_of_mem_fi_WF => var ∈ aig.FI root reset, var.validIn aig, aig.WF
+grind_pattern mem_of_mem_fi_WF => var ∈ aig.FI root reset, var ∈ aig, aig.WF
 
 @[simp]
-theorem validIn_of_mem_tfi_WF (mem : var ∈ aig.TFI root reset) :
-    var.validIn aig := by
+theorem mem_of_mem_tfi_WF (mem : var ∈ aig.TFI root reset) :
+    var ∈ aig := by
   induction mem <;> grind
 
-grind_pattern validIn_of_mem_tfi_WF => var ∈ aig.TFI root reset, var.validIn aig, aig.WF
+grind_pattern mem_of_mem_tfi_WF => var ∈ aig.TFI root reset, var ∈ aig, aig.WF
 
 @[simp]
-theorem validIn_of_mem_sfi_WF (mem : var ∈ aig.SFI root reset) :
-    var.validIn aig := by
+theorem mem_of_mem_sfi_WF (mem : var ∈ aig.SFI root reset) :
+    var ∈ aig := by
   induction mem
   · grind
   · simp_all; grind
 
-grind_pattern validIn_of_mem_sfi_WF => var ∈ aig.SFI root reset, var.validIn aig, aig.WF
+grind_pattern mem_of_mem_sfi_WF => var ∈ aig.SFI root reset, var ∈ aig, aig.WF
 
 @[simp]
-theorem validIn_of_mem_coi_WF (mem : var ∈ aig.COI root reset) :
-    var.validIn aig := by
+theorem mem_of_mem_coi_WF (mem : var ∈ aig.COI root reset) :
+    var ∈ aig := by
   induction mem <;> grind
 
-grind_pattern validIn_of_mem_coi_WF => var ∈ aig.COI root reset, var.validIn aig, aig.WF
+grind_pattern mem_of_mem_coi_WF => var ∈ aig.COI root reset, var ∈ aig, aig.WF
 
 end WellFormed
 
@@ -526,8 +526,5 @@ theorem mem_coi_of_getElem_and_iff (heq : aig[root]'valid = .and lhs rhs) :
 grind_pattern mem_coi_of_getElem_and_iff => aig[root]'valid, Node.and lhs rhs, var ∈ aig.COI root reset
 
 end and
-
 end nodes
-
 end Valaig.Aig
-

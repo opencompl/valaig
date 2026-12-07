@@ -1,58 +1,51 @@
 module
 
-public import Valaig.Data.Class.Map
-public import Valaig.Data.InjMap
+public import Valaig.Data.Map.Basic
+public import Valaig.Data.Map.Inj
 public import Valaig.Data.Niche.Map
 
 public section
-namespace Valaig.Data.Array
-
-open Class
-
-variable {α : Type _} {arr : Array α}
+namespace Valaig.Data.Map.Array
+variable {α : Type _} {arr : Array α} {k : Nat} {v : α}
 
 instance : Map Nat α (Array α) where
-
-instance : Map.Ext (Array α) where
-  ext a := {
-    valid i := i < a.size
-    map i h := a[i]'h
-    size := a.size
-  }
-
-@[always_inline]
-instance : Map.DecidableExt (Array α) := by
-  simp only [Map.DecidableExt, Map.ext, Map.Ext.ext]
-  infer_instance
-
-@[simp, grind =]
-theorem mem_ext (i : Nat) :
-    i ∈ (Map.ext arr) ↔ i < arr.size := by
-  rfl
-
-@[simp, grind =]
-theorem getElem_ext {i : Nat} (h : (Map.ext arr).valid i) :
-    (Map.ext arr)[i]'h = arr[i]'h := by
-  rfl
-
-@[simp, grind =]
-theorem size_ext :
-    (Map.ext arr).size = arr.size := by
-  rfl
-
-instance : Map.Empty (Array α) where
-  empty := .emptyWithCapacity
+  mem arr k := k < arr.size
+  map := getElem
+  size := Array.size
 
 @[simp, grind norm]
-theorem map_empty_eq (n : Nat) :
-    (Map.empty n : Array α) = .emptyWithCapacity n := by
+theorem mem_iff :
+    instMem.mem arr k ↔ k < arr.size := by
   rfl
 
-instance : Map.LawfulEmpty (Array α) where
-  ext_empty n := by apply Abstract.ExtMap.ext' <;> grind
+@[simp, grind norm]
+theorem map_eq :
+    (instGetElem (σ := Array α)).getElem = getElem := by
+  rfl
 
-instance : Map.LawfulGetElem (Array α) where
-  getElem_ext := by simp
+@[simp, grind norm]
+theorem size_eq :
+    size (σ := Array α) = Array.size := by
+  rfl
+
+instance : DecidableMem (Array α) := by
+  simp only [DecidableMem, Map.mem]
+  infer_instance
+
+instance  : Keys (Array α) where
+  keys arr := .range arr.size
+
+instance : Empty (Array α) where
+  empty n := .emptyWithCapacity n
+
+instance : Push (Array α) where
+  nextKey := Array.size
+  push := Array.push
+
+@[simp, grind =]
+theorem nextKey_eq :
+    Push.nextKey arr = arr.size := by
+  rfl
 
 /--
   Grow the array to contain at least size elements, filling in new elements with val.
@@ -105,65 +98,34 @@ theorem getElem_insertD {idx' : Nat} h :
       if idx = idx' then val else arr[idx]?.getD default := by
   grind [insertD]
 
-instance : Map.InsertD (Array α) where
-  insertD := insertD
-
-@[simp, grind norm]
-theorem map_insertD_eq :
-    Map.insertD arr idx val default = insertD arr idx val default := by
-  rfl
-
-instance : Map.LawfulInsertD (Array α) where
-
 end insertD
 
-instance : Map.Push (Array α) where
-  nextKey a := a.size
-  push a v := a.push v
+instance : InsertD (Array α) where
+  insertD := insertD
 
-@[simp, grind norm]
-theorem map_nextKey_push_eq :
-    Map.Push.nextKey arr = arr.size := by
-  rfl
+instance : Set (Array α) where
+  set arr k v h := Array.set arr k v h
 
-@[simp, grind norm]
-theorem map_push_eq {val : α} :
-    Map.push arr val = arr.push val := by
-  rfl
-
-instance : Map.LawfulPush (Array α) where
-
-instance : Map.Keys (Array α) where
-  keys arr := .range arr.size
-
-@[simp, grind =]
-theorem keys_eq (arr : Array α) :
-    Map.keys arr = .range arr.size := by
-  rfl
-
-instance : Map.LawfulKeys (Array α) where
-
-end Array
+end Map.Array
+open Map
 
 /--
   A wrapper around `Array` that allows arbitrary types to be used as the key as long as they
   have an injection to `Nat`.
 -/
 abbrev ArrayMap (α β : Type _) [Class.Injection α Nat] : Type _ :=
-  InjKeyMap α (Array β)
+  Map.InjKeyMap α (Array β)
 
 theorem ArrayMap.nextKey_eq {α β : Type _} [bij : Class.Bijection α Nat] (arr : ArrayMap α β):
-    (Class.Map.Push.nextKey arr) = bij.inv arr.size := by
-  simp only [Class.Map.Push.nextKey, InjMap.map_nextKey_raw]
-  grind
+    (Map.nextKey arr) = bij.inv arr.size := by
+  simp [InjMap.size_raw, InjMap.nextKey_raw]
 
-grind_pattern ArrayMap.nextKey_eq => Class.Map.Push.nextKey arr, arr.size
+grind_pattern ArrayMap.nextKey_eq => Push.nextKey arr, arr.size
 
 @[grind =_]
 theorem ArrayMap.mem_iff_lt_size {α β : Type _} [bij : Class.Bijection α Nat] {arr : ArrayMap α β} {key : α} :
     key ∈ arr ↔ bij.map key < arr.size := by
-  simp only [InjMap.mem_ext, InjMap.mem_ext_raw, Class.Injection.map]
-  grind
+  simp [InjMap.mem_raw, InjMap.size_raw]
 
 /--
   A wrapper around `Array` that allows treating it like a map from key to value as long as
@@ -171,6 +133,6 @@ theorem ArrayMap.mem_iff_lt_size {α β : Type _} [bij : Class.Bijection α Nat]
   from the key to `Nat`.
 -/
 abbrev ArrayNicheMap (α β : Type _) {γ : Type _} [DecidableEq γ] [Class.Injection α Nat] [Class.Niche β γ] : Type _ :=
-  InjKeyMap α (Niche.Map β (Array _))
+  Map.InjKeyMap α (Niche.Map β (Array _))
 
 end Valaig.Data

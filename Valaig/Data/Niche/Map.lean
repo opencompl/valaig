@@ -1,192 +1,132 @@
 module
 
-public import Valaig.Data.Class.Map
+public import Valaig.Data.Map.Basic
 public import Valaig.Data.Class.Niche
 public import Valaig.Data.Niche.Option
+import Valaig.ForLean.Prelude
+import Valaig.ForLean.List
 
 public section
 namespace Valaig.Data.Niche
-open Class
-open Abstract (ExtMap)
+open Class Map
 
 /--
   This creates a map from α -> β where β supports a niche optimization in γ by wrapping a map
   from α -> γ that potentially has to add extra values (e.g. an array) on insert. These default
   values are filled with values from the niche.
 -/
-structure Map {α γ : Type _} (β σ : Type _) [Niche β γ] [Map α (Option β) σ] [Map.Ext σ] [DecidableEq γ] where
+structure Map {α γ : Type _} (β σ : Type _) [Niche β γ] [Data.Map α (Option β) σ] [DecidableEq γ] [Keys σ] where
   ofRaw ::
     raw : σ
 deriving Repr
 
 namespace Map
-variable {α β γ σ : Type _} [Niche β γ] [Class.Map α (Option β) σ] [Map.Ext σ] [DecidableEq γ]
+variable {α β γ σ : Type _} [Niche β γ] [Data.Map α (Option β) σ] [DecidableEq γ] [Keys σ]
 variable {map : Map β σ}
 
-instance : Class.Map α β (Map β σ) where
+instance : Data.Map α β (Map β σ) where
+  mem map k := ∃ h, map.raw[k]'h |>.isSome
+  map map k h := map.raw[k].get
+  size map := (keys map.raw).attach.countP (map.raw[·.val].isSome)
 
-instance : Membership α (Map β σ) where
-  mem map key := ∃ h, (Map.ext map.raw)[key]'h |>.isSome
-
-@[scoped simp, local grind =]
-theorem mem_iff (key : α) :
-    key ∈ map ↔ ∃ h, (Map.ext map.raw)[key]'h |>.isSome := by
-  rfl
-
-section decidablemem
-variable [Map.Keys σ] [DecidableRel (Membership.mem (γ := Map β σ))]
-
-/--
-  Note: This is not performant and should not be used in practice as it requires gathering a
-  list of all keys!
--/
-def size (map : Map β σ) : Nat :=
-  (Map.keys map.raw).countP (· ∈ map)
-
-instance : Map.Ext (Map β σ) where
-  ext map := {
-    valid k := k ∈ map
-    map k h := (Map.ext map.raw)[k].get
-    size := map.size
-  }
-
-@[simp, grind =, scoped grind =_]
-theorem mem_iff_mem_ext (k : α) :
-    k ∈ map ↔ k ∈ (Map.ext map) := by
-  rfl
-
-@[simp, grind =]
-theorem size_eq_size_ext :
-    map.size = Class.Map.size map := by
-  rfl
-
-@[scoped simp, scoped grind =]
-theorem size_eq_countP_raw :
-    Class.Map.size map = (Map.keys map.raw).countP (· ∈ map) := by
-  rfl
-
-end decidablemem
-
-section mem
-variable {valid} [GetElem? σ α (Option β) valid]
-
-variable [Map.LawfulGetElem σ] [LawfulGetElem σ α (Option β) valid]
-
-theorem mem_iff_raw_isSome {key : α} :
-    key ∈ map ↔ map.raw[key]?.any Option.isSome := by
-  grind
-
-instance {key : α} : Decidable (key ∈ map) :=
-  decidable_of_bool _ mem_iff_raw_isSome.symm
-
-@[always_inline]
-instance [Map.Keys σ] : Map.DecidableExt (Map β σ) := by
-  simp only [Map.DecidableExt, Map.ext]
+instance [DecidableMem σ] : DecidableMem (Map β σ) := by
+  simp only [DecidableMem, mem]
   infer_instance
 
-end mem
-
-section getElem
-variable {valid} [GetElem σ α (Option β) valid] [Map.LawfulGetElem σ]
-
-instance : GetElem (Map β σ) α β Membership.mem where
-  getElem map k h := map.raw[k].get
-
-instance [Map.Keys σ] [DecidableRel (Membership.mem (γ := Map β σ))] :
-    Map.LawfulGetElem (Map β σ) where
-  getElem_ext k m h := by
-    simp only [Map.ext, GetElem.getElem]
-    grind
-
-end getElem
-
-section getElem?
-variable {valid} [GetElem? σ α (Option β) valid] [Map.LawfulGetElem σ]
-
-instance : GetElem? (Map β σ) α β Membership.mem where
-  getElem? map k := map.raw[k]?.bind (·.unpack)
-
-instance {valid} [GetElem? σ α (Option β) valid] [Map.LawfulGetElem σ] [LawfulGetElem σ α (Option β) valid] :
-    LawfulGetElem (Map β σ) α β Membership.mem where
-  getElem?_def m k d := by
-    simp only [getElem?, Option.bind, getElem]
-    grind [Option.isSome_iff_ne_none]
-
-end getElem?
-
-section empty
-variable [Map.Empty σ]
-
-@[always_inline]
-def empty (n : Nat := 1) : Map β σ :=
-  .ofRaw <| Class.Map.empty n
-
-instance : Map.Empty (Map β σ) where
-  empty n := empty n
-
-instance [Map.LawfulEmpty σ] [Map.Keys σ] [Map.LawfulKeys σ] [DecidableRel (Membership.mem (γ := Map β σ))] :
-    Map.LawfulEmpty (Map β σ) where
-  ext_empty n := by
-    simp only [Class.Map.empty, empty]
-    apply ExtMap.ext'
-    <;> grind
-
-@[simp, grind =]
-theorem empty_eq (n : Nat) :
-    (.empty n : Map β σ) = Map.empty n := by
+@[local simp, local grind =]
+theorem mem_iff_mem_raw {k : α} :
+    k ∈ map ↔ ∃ h, map.raw[k]'h |>.isSome := by
   rfl
 
-end empty
+@[local simp, local grind =]
+theorem getElem_eq_getElem_raw {k : α} h :
+    map[k]'h = map.raw[k].get := by
+  rfl
 
-section insert
-variable [ins : Map.InsertD σ]
+@[local simp, local grind =]
+theorem size_eq_size_raw :
+    size map = (keys map.raw).attach.countP (map.raw[·.val].isSome) := by
+  rfl
 
-@[always_inline]
-def insert (map : Map β  σ) (key : α) (val : β) : Map β σ :=
-  .ofRaw <| ins.insertD map.raw key val .none
+@[always_inline, simp, grind unfold]
+abbrev size (map : Map β σ) : Nat :=
+  Data.Map.size map
 
-instance : Map.Insert (Map β σ) where
-  insert := insert
+instance [DecidableMem σ] [Keys σ] : Keys (Map β σ) where
+  keys map := (keys map.raw).attach.filter (map.raw[·.val].isSome) |>.unattach
+  length_keys := by simp; grind
+  mem_keys := by simp
 
-instance [Map.LawfulInsertD σ] [Map.Keys σ] [Map.LawfulKeys σ]
-      [DecidableRel (Membership.mem (γ := Map β σ))] :
-    Map.LawfulInsert (Map β σ) where
-  ext_insert s k v := by
-    simp only [Class.Map.insert, insert, Map.ext]
-    apply ExtMap.ext'
-    · grind
-    · classical
-      simp only [size_eq_size_ext, Class.Map.size, size_eq_countP_raw]
-      simp only [mem_iff, Option.isSome_eq_ne_none, decide_eq_true_eq]
-      rw [Map.countP_keys_insertD' (hval := by simp)]
-      split
-      next hmem =>
-        simp only [Map.LawfulKeys.mem_keys] at hmem
-        simp only [ne_eq, Option.ext_iff_unpack, Option.unpack_none, ite_not, 
-          ExtMap.size_insert, ExtMap.mem_mk, mem_iff, hmem]
-        split
-        next hopt => simp [hopt]
-        next hopt => simp [hopt]
-      next h =>
-        simp only [Map.LawfulKeys.mem_keys] at h
-        simp [h]
-    · grind
+@[always_inline, simp, grind unfold]
+abbrev keys [DecidableMem σ] [Keys σ] (map : Map β σ) : List α :=
+  Keys.keys map
 
-end insert
+instance [Empty σ] : Empty (Map β σ) where
+  empty n := ofRaw <| empty n
 
-instance {α β γ σ : Type _} {valid} [Niche β γ] [Class.Map α (Option β) σ] [Class.Map.Ext σ]
-      [DecidableEq γ] [Class.Map.Empty σ] [Class.Map.Keys σ] [GetElem? σ α (Option β) valid]
-      [Class.Map.LawfulGetElem σ] [Class.Map.InsertD σ] :
-    Class.Map.Cache α β (Map β σ) Membership.mem where
+@[always_inline, simp, grind unfold]
+abbrev empty [Empty σ] (n : Nat := 1) : Map β σ :=
+  Empty.empty n
 
-instance {α β γ σ : Type _} {valid} [Niche β γ]
-      [Class.Map α (Option β) σ] [Class.Map.Ext σ] [DecidableEq γ]
-      [Class.Map.Keys σ] [Class.Map.LawfulKeys σ]
-      [Class.Map.Empty σ] [Class.Map.LawfulEmpty σ] 
-      [GetElem? σ α (Option β) valid] [Class.Map.LawfulGetElem σ] [LawfulGetElem σ α (Option β) valid]
-      [Class.Map.InsertD σ] [Class.Map.LawfulInsertD σ]
-      [DecidableRel (Membership.mem (γ := Map β σ))] :
-    Class.Map.LawfulCache α β (Map β σ) Membership.mem where
+instance [Push σ] : Push (Map β σ) where
+  nextKey map := nextKey map.raw
+  push map val := ofRaw <| push map.raw (.some val)
+  size_push {m v} := by
+    classical
+    simp only [size_eq_size_raw, List.countP_attach_eq_countP_exists, map_push]
+    simp only [List.Perm.countP_eq (s := keys_push (map := m.raw) (v := .some v))]
+    grind [List.countP_congr]
 
-end Map
-end Valaig.Data.Niche
+@[always_inline, simp, grind unfold]
+abbrev nextKey [Push σ] (map : Map β σ) : α :=
+  Push.nextKey map
+
+@[always_inline, simp, grind unfold]
+abbrev push [Push σ] (map : Map β σ) (val : β) : Map β σ :=
+  Push.push map val
+
+instance [ins : InsertD σ] : Insert (Map β σ) where
+  insert map key val := ofRaw <| ins.insertD map.raw key val .none
+  size_insert {m k v} := by
+    classical
+    simp only [size_eq_size_raw, List.countP_attach_eq_countP_exists]
+    split
+    · simp only [List.countP_eq_length_filter]
+      apply List.Perm.length_eq
+      grind [List.perm_ext_iff_of_nodup]
+    · by_cases k ∈ m.raw
+      · rw [List.countP_eq_countP_filter_add (q := fun x => x ≠ k)]
+        congr 1
+        · simp only [List.countP_eq_length_filter]
+          apply List.Perm.length_eq
+          grind [List.perm_ext_iff_of_nodup]
+        · rw [List.countP_congr (q := fun x => x == k), ←List.count_eq_countP]
+          · grind [List.Nodup.count_of_mem]
+          · grind
+      · rw [List.countP_congr (l := Keys.keys m.raw) (q := fun x => x ∈ m ∨ x = k)]
+        · rw [←List.countP_cons_of_pos (a := k)]
+          · simp only [List.countP_eq_length_filter]
+            apply List.Perm.length_eq
+            grind [List.perm_ext_iff_of_nodup]
+          · grind
+        · grind
+
+@[always_inline, simp, grind unfold]
+abbrev insert [InsertD σ] (map : Map β σ) (key : α) (val : β) : Map β σ :=
+  Map.Insert.insert map key val
+
+instance [s : Map.Set σ] : Map.Set (Map β σ) where
+  set map key val h := ofRaw (s.set map.raw key val)
+
+  size_set {m k v h} := by
+    classical
+    simp only [size_eq_size_raw, List.countP_attach_eq_countP_exists]
+    have := keys_set (map := m.raw) (k := k) (v := Option.some v) (h := by grind)
+    simp only [List.Perm.countP_eq _ this]
+    grind [List.countP_congr]
+
+@[always_inline, simp, grind unfold]
+abbrev set [Insert σ] (map : Map β σ) (key : α) (val : β) (h : key ∈ map) : Map β σ :=
+  Set.set map key val
+
+end Valaig.Data.Niche.Map

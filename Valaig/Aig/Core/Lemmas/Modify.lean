@@ -6,22 +6,23 @@ import all Valaig.Aig.Core.Basic
 import Valaig.Aig.Core.Lemmas.Monotone
 
 namespace Valaig.Aig
-open Data.Abstract (ExtMap)
 variable {aig : Aig}
+open Data.Map
 
-attribute [local grind] nodes inputs latches
+attribute [local simp, local grind] nodes inputs latches
 
 /-
   `pushNode`.
 -/
 section pushNode
 variable {node : NodeData}
-attribute [local simp, local grind] pushNode NodeData.toNode newInputIdx newLatchIdx
+attribute [local simp, local grind] pushNode newInputIdx newLatchIdx
+attribute [local grind] NodeData.toNode
 
 @[simp, grind =]
 theorem nodes_pushNode :
     (aig.pushNode node).nodes = aig.nodes.push aig.nextVar (node.toNode aig.nextVar) := by
-  apply ExtMap.ext' <;> grind
+  grind
 
 @[simp, grind =]
 theorem inputs_pushNode :
@@ -60,7 +61,7 @@ attribute [local simp, local grind] setNode NodeData.toNode newInputIdx newLatch
 @[simp, grind =]
 theorem nodes_setNode :
     (aig.setNode var node valid).nodes = aig.nodes.set var (node.toNode var) := by
-  apply ExtMap.ext' <;> grind
+  grind
 
 @[simp, grind =]
 theorem inputs_setNode :
@@ -87,7 +88,8 @@ theorem mono_setNode {other : Aig} (mono : other ≤ aig) (h : var ∉ other.nod
     other ≤ aig.setNode var node valid := by
   constructor
   · constructor <;> grind
-  all_goals grind
+  · grind
+  · grind
 
 end setNode
 
@@ -103,6 +105,7 @@ theorem nodes_pushInput :
     (aig.pushInput input h).nodes = aig.nodes := by
   grind
 
+set_option linter.tacticCheckInstances true in
 @[simp, grind =]
 theorem inputs_pushInput :
     (aig.pushInput input h).inputs = aig.inputs.push aig.newInputIdx input := by
@@ -242,6 +245,7 @@ theorem inputs_moveLatch :
 theorem latches_moveLatch :
     (aig.moveLatch old new valid notvalid).latches = aig.latches.move old new := by
   grind
+
 end moveLatch
 
 public section
@@ -303,8 +307,8 @@ theorem inputs_setNext :
 
 @[simp, grind =]
 theorem latches_setNext :
-    (aig.setNext idx next valid).latches = aig.latches.modify idx ({ · with next }) := by
-  apply ExtMap.ext' <;> grind
+    (aig.setNext idx next valid).latches = aig.latches.set idx { aig.latches[idx] with next } := by
+  grind
 
 @[grind .]
 theorem mono_setNext {other : Aig} (mono : other ≤ aig) (h : idx ∉ other.latches) :
@@ -314,7 +318,7 @@ theorem mono_setNext {other : Aig} (mono : other ≤ aig) (h : idx ∉ other.lat
   · grind
   · constructor
     · grind
-    · grind [mono.latches.sized]
+    · grind [mono.latches.size_mono]
     · grind
 
 end setNext
@@ -338,8 +342,8 @@ theorem inputs_setReset :
 
 @[simp, grind =]
 theorem latches_setReset :
-    (aig.setReset idx reset valid).latches = aig.latches.modify idx ({· with reset }) := by
-  apply ExtMap.ext' <;> grind
+    (aig.setReset idx reset valid).latches = aig.latches.set idx { aig.latches[idx] with reset } := by
+  grind
 
 @[grind .]
 theorem mono_setReset {other : Aig} (mono : other ≤ aig) (h : idx ∉ other.latches) :
@@ -349,7 +353,7 @@ theorem mono_setReset {other : Aig} (mono : other ≤ aig) (h : idx ∉ other.la
   · grind
   · constructor
     · grind
-    · grind [mono.latches.sized]
+    · grind [mono.latches.size_mono]
     · grind
 
 end setReset
@@ -469,20 +473,20 @@ end addAndRaw
 -/
 section addAnd
 variable {lhs rhs : Lit}
-attribute [local simp, local grind] addAnd
+attribute [local simp, local grind] addAnd addAndRaw
 
 @[grind .]
 theorem size_nodes_addAnd :
     (aig.addAnd lhs rhs).fst.nodes.size = aig.nodes.size ∨
     (aig.addAnd lhs rhs).fst.nodes.size = aig.nodes.size + 1 := by
-  simp [addAndRaw]
+  grind
 
 -- TODO: We need that things are WF such that l0/l1/r0/r1 are valid
 @[simp, grind =]
 theorem mem_nodes_addAnd {var : Var} :
     var ∈ (aig.addAnd lhs rhs).fst.nodes ↔
     var ∈ aig.nodes ∨ var = (aig.addAnd lhs rhs).snd.var := by
-  simp [addAndRaw]
+  grind
 
 set_option linter.unusedVariables false in
 theorem getElem_nodes_addAnd (hl : lhs.validIn aig) (hr : rhs.validIn aig) (new : (aig.addAnd lhs rhs).snd.var ∉ aig.nodes) :
@@ -784,7 +788,9 @@ attribute [local simp, local grind] rewriteAnd
 theorem nodes_rewriteAnd isAnd (hl : lhs.var ≠ var) (hr : rhs.var ≠ var) :
     (aig.rewriteAnd var lhs rhs valid isAnd).nodes =
     aig.nodes.set var (.and lhs rhs) := by
-  simp (disch := grind) [NodeData.toNode_and]
+  simp only [rewriteAnd, Ext.set_eq, nodes_setNode]
+  rw [NodeData.toNode_and]
+  <;> grind
 
 @[simp, grind =]
 theorem inputs_rewriteAnd isAnd :

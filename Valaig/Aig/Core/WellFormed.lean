@@ -2,7 +2,6 @@ module
 
 public import Valaig.Aig.Core.Basic
 public import Valaig.Aig.Core.Lemmas
-import Valaig.Aig.Core.TwoLevelSimp
 import all Valaig.Aig.Core.Basic
 
 public section
@@ -36,6 +35,30 @@ theorem raw_ofAig {aig : Aig} wf :
 instance : Coe WFAig Aig where
   coe := (·.raw)
 
+instance : Data.Map Var Node WFAig where
+  mem aig key := key ∈ aig.raw
+  map aig key _ := aig.raw[key]
+  size aig := aig.size
+
+instance : Data.Map.DecidableMem WFAig := by
+  simp only [Data.Map.DecidableMem, Data.Map.mem]
+  infer_instance
+
+@[simp, grind norm]
+theorem mem_iff {var : Var} :
+    var ∈ aig ↔ var ∈ aig.nodes := by
+  rfl
+
+@[simp, grind norm]
+theorem getElem_eq {var : Var} h :
+    aig[var]'h = aig.nodes[var] := by
+  rfl
+
+@[simp, grind norm]
+theorem size_eq :
+    aig.size = aig.nodes.size := by
+  rfl
+
 @[simp, grind! .]
 theorem is_WF :
     aig.raw.WF :=
@@ -50,17 +73,8 @@ instance : LE WFAig where
   le a b := a.raw ≤ b.raw
 
 @[simp, grind =]
-theorem le_iff {a b : WFAig} :
+theorem mono_iff {a b : WFAig} :
     a ≤ b ↔ a.raw ≤ b.raw := by
-  rfl
-
-@[always_inline, inherit_doc Aig.instGetElemVar]
-instance instGetElemVar : GetElem WFAig Var Node (fun aig var => var.validIn aig) where
-  getElem aig var h := aig.raw[var]'h
-
-@[simp, grind =]
-theorem getElem_eq {var : Var} h :
-    aig[var]'h = aig.raw[var]'h := by
   rfl
 
 @[always_inline, inherit_doc Aig.empty]

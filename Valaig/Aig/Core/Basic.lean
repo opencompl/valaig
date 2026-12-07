@@ -3,15 +3,13 @@ module
 public import Valaig.Aig.Core.NodeArray
 public import Valaig.Data.Refs
 public import Valaig.Data.Pool
-public import Valaig.Data.Abstract.ExtMap
-public import Valaig.Data.Class.Mapping
+public import Valaig.Data.Map.Ext
 public import Valaig.ForLean.Panic
-import Valaig.Aig.Core.TwoLevelSimp
 import Valaig.ForLean.Iter
 
 public section
 open Valaig.Data (Pool)
-open Valaig.Data.Abstract (ExtMap)
+open Valaig.Data.Map (Ext)
 open Valaig.Data.Class (BijectionC)
 
 namespace Valaig.Aig
@@ -232,42 +230,53 @@ namespace Aig
 
 /--
   An abstract representation of the mapping from variables to the corresponding node in the Aig.
-  This allows an abstract representation of variable validity (`var ∈ aig.nodes`),
-  lookup (`aig.nodes[var]`) and size (`aig.nodes.size`).
-
-  NOTE: This should not be used in computation, instead preferring `var.validIn aig`, `aig[var]`
-  and `aig.size`.
 -/
 @[always_inline]
-def nodes (aig : Aig) : ExtMap Var Node :=
-  .mk
-    (valid := (· ∈ aig._nodes))
-    (map := fun var valid => NodeData.toNode aig._nodes[var] var)
-    (size := aig._nodes.size)
+def nodes (aig : Aig) : Ext Var Node where
+  mem var := var ∈ aig._nodes
+  map var h := NodeData.toNode aig._nodes[var] var
+  size := aig._nodes.size
+
+@[instance_reducible, always_inline]
+def _instDecidablePredMemNodes : DecidablePred aig.nodes.mem := by
+  simp only [nodes]
+  infer_instance
+
+@[always_inline]
+instance : DecidablePred aig.nodes.mem :=
+  _instDecidablePredMemNodes
 
 /--
   An abstract representation of the mapping from `InputIdx`s to the corresponding input in the Aig.
-  This allows an abstract representation of index validity (`idx ∈ aig.inputs`),
-  lookup (`aig.inputs[idx]`) and size (`aig.inputs.size`).
-
-  NOTE: This should not be used in computation, instead preferring `idx.validIn aig`,
-  `idx.getVar aig` and `aig.numInputs`.
 -/
 @[always_inline]
-def inputs (aig : Aig) : ExtMap InputIdx Input :=
-  aig._inputs.extMap |>.mapVal (·.val)
+def inputs (aig : Aig) : Ext InputIdx Input :=
+  (Ext.ofMap aig._inputs).mapVal (·.val)
+
+@[instance_reducible, always_inline]
+def _instDecidablePredMemInputs : DecidablePred aig.inputs.mem := by
+  simp only [inputs]
+  infer_instance
+
+@[always_inline]
+instance : DecidablePred aig.inputs.mem :=
+  _instDecidablePredMemInputs
 
 /--
   An abstract representation of the mapping from `LatchIdx`s to the corresponding latch in the Aig.
-  This allows an abstract representation of index validity (`idx ∈ aig.latches`),
-  lookup (`aig.latches[idx]`) and size (`aig.latches.size`).
-
-  NOTE: This should not be used in computation, instead preferring `idx.validIn aig`,
-  `idx.getVar aig`/`idx.getNext aig`/`idx.getReset aig` and `aig.numLatches`.
 -/
 @[always_inline]
-def latches (aig : Aig) : ExtMap LatchIdx Latch :=
-  aig._latches.extMap |>.mapVal (·.val)
+def latches (aig : Aig) : Ext LatchIdx Latch :=
+  (Ext.ofMap aig._latches).mapVal (·.val)
+
+@[instance_reducible, always_inline]
+def _instDecidablePredMemLatches : DecidablePred aig.latches.mem := by
+  simp only [latches]
+  infer_instance
+
+@[always_inline]
+instance : DecidablePred aig.latches.mem :=
+  _instDecidablePredMemLatches
 
 /--
   A pair of Aigs are monotone (represented with `old ≤ new`) if all references valid in the old Aig
@@ -288,7 +297,7 @@ instance : LE Aig where
 -/
 @[always_inline]
 def size (aig : Aig) : Nat :=
-  aig._nodes.size
+  aig.nodes.size
 
 /--
   The number of inputs in the Aig.
@@ -336,7 +345,7 @@ def nextVar (aig : Aig) : Var :=
 @[simp, grind .]
 theorem not_constant_next_var :
     aig.nextVar ≠ .constant := by
-  grind [nextVar, size]
+  grind [nextVar, size, nodes]
 
 /--
   The (arbitrary) next input index not currently allocated in the Aig.
@@ -354,175 +363,62 @@ def newInputIdx (aig : Aig) : InputIdx :=
 def newLatchIdx (aig : Aig) : LatchIdx :=
   aig._latches.nextIdx
 
+@[always_inline]
+instance : Data.Map Var Node Aig :=
+  .mapState (·.nodes)
+
+@[always_inline]
+instance : Data.Map.DecidableMem Aig := by
+  simp only [Data.Map.DecidableMem, Data.Map.mem]
+  infer_instance
+
+@[simp, grind norm]
+theorem mem_iff {var : Var} :
+    var ∈ aig ↔ var ∈ aig.nodes := by
+  rfl
+
+@[simp, grind norm]
+theorem getElem_eq {var : Var} h :
+    aig[var]'h = aig.nodes[var] := by
+  rfl
+
+@[simp, grind norm]
+theorem size_eq :
+    aig.size = aig.nodes.size := by
+  rfl
+
 end Aig
 
-/-
-  Validity predicates.
--/
-namespace Var
-
 /--
-  A variable is `validIn` an Aig iff it has a node defined for it.
+  A variable is `validIn` an Aig iff it is a member of the nodes.
 -/
-@[expose, implicit_reducible]
-def validIn (var : Var) (aig : Aig) : Prop :=
+@[always_inline, simp, grind unfold]
+abbrev Var.validIn (var : Var) (aig : Aig) : Prop :=
   var ∈ aig.nodes
-
-/-- NOTE: Do not rely on this function externally! -/
-@[always_inline]
-def instDecidableValidIn.impl (var : Var) (aig : Aig) : Bool :=
-  var ∈ aig._nodes
-
-@[always_inline]
-instance {var : Var} : Decidable (var.validIn aig) :=
-  have : var.validIn aig ↔ instDecidableValidIn.impl var aig := by
-    simp [instDecidableValidIn.impl, validIn, Aig.nodes]
-  decidable_of_iff' _ this
-
-/--
-  A dependently type variable that is known to be valid in a given Aig.
-  This allows packing the proof of validity together with the variable.
--/
-abbrev In (aig : Aig) := { var : Var // var.validIn aig }
-
-/--
-  Cast a `Var` into a `Var.In aig`. This tries to use `grind` to prove that the variable is
-  valid in the Aig.
--/
-@[always_inline, simp]
-abbrev castIn (var : Var) (aig : Aig) (valid : var.validIn aig := by grind) : Var.In aig :=
-  ⟨var, valid⟩
-
-end Var
-
-namespace Lit
 
 /--
   A literal is `validIn` an Aig iff its variable is also.
 -/
-@[always_inline, implicit_reducible, expose, simp, grind unfold]
-def validIn (lit : Lit) (aig : Aig) : Prop :=
-  lit.var.validIn aig
-
-@[always_inline]
-instance {lit : Lit} {aig : Aig} : Decidable (lit.validIn aig) :=
-  have : lit.validIn aig ↔ lit.var.validIn aig := by simp
-  decidable_of_iff' _ this
+@[always_inline, simp, grind unfold]
+abbrev Lit.validIn (lit : Lit) (aig : Aig) : Prop :=
+  lit.var ∈ aig
 
 /--
-  A dependently type literal that is known to be valid in a given Aig.
-  This allows packing the proof of validity together with the literal.
+  An input index is `validIn` an Aig iff it is a member of the inputs.
 -/
-abbrev In (aig : Aig) := { lit : Lit // lit.validIn aig }
-
-/--
-  Cast a `Lit` into a `Lit.In aig`. This tries to use `grind` to prove that the literal is
-  valid in the Aig.
--/
-@[always_inline, simp]
-abbrev castIn (lit : Lit) (aig : Aig) (valid : lit.validIn aig := by grind) : Lit.In aig :=
-  ⟨lit, valid⟩
-
-end Lit
-
-namespace Aig
-
-namespace InputIdx
-
-/--
-  An input is `validIn` an Aig iff it is a member of `aig.inputs`.
--/
-@[expose, implicit_reducible]
-def validIn (idx : InputIdx) (aig : Aig) : Prop :=
+@[always_inline, simp, grind unfold]
+abbrev Aig.InputIdx.validIn (idx : Aig.InputIdx) (aig : Aig) : Prop :=
   idx ∈ aig.inputs
 
-/-- NOTE: Do not rely on this function externally! -/
-@[always_inline]
-def instDecidableValidIn.impl (idx : InputIdx) (aig : Aig) : Bool :=
-  idx ∈ aig._inputs
-
-private theorem validIn_def {idx : InputIdx} :
-    idx.validIn aig ↔ idx ∈ aig._inputs := by
-  simp [validIn, inputs]
-
-@[always_inline]
-instance {idx : InputIdx} : Decidable (idx.validIn aig) :=
-  have : idx.validIn aig ↔ instDecidableValidIn.impl idx aig := by simp [instDecidableValidIn.impl, validIn_def]
-  decidable_of_iff' _ this
-
 /--
-  A dependently type `InputIdx` that is known to be valid in a given Aig.
-  This allows packing the proof of validity together with the index.
+  A latch index is `validIn` an Aig iff it is a member of the inputs.
 -/
-abbrev In (aig : Aig) := { idx : InputIdx // idx.validIn aig }
-
-/--
-  Cast an `InputIdx` into an `InputIdx.In aig`. This tries to use `grind` to prove that the index is
-  valid in the Aig.
--/
-@[always_inline, simp]
-abbrev castIn (idx : InputIdx) (aig : Aig) (valid : idx.validIn aig := by grind) : InputIdx.In aig :=
-  ⟨idx, valid⟩
-
-end InputIdx
-
-namespace LatchIdx
-
-/--
-  A latch is `validIn` an Aig iff it is a member of `aig.latches`.
--/
-@[expose, implicit_reducible]
-def validIn (idx : LatchIdx) (aig : Aig) : Prop :=
+@[always_inline, simp, grind unfold]
+abbrev Aig.LatchIdx.validIn (idx : Aig.LatchIdx) (aig : Aig) : Prop :=
   idx ∈ aig.latches
 
-/-- NOTE: Do not rely on this function externally! -/
-@[always_inline]
-def instDecidableValidIn.impl (idx : LatchIdx) (aig : Aig) : Bool :=
-  idx ∈ aig._latches
-
-private theorem validIn_def {idx : LatchIdx} :
-    idx.validIn aig ↔ idx ∈ aig._latches := by
-  simp [validIn, latches]
-
-@[always_inline]
-instance {idx : LatchIdx} : Decidable (idx.validIn aig) :=
-  have : idx.validIn aig ↔ instDecidableValidIn.impl idx aig := by simp [instDecidableValidIn.impl, validIn_def]
-  decidable_of_iff' _ this
-
-/--
-  A dependently type `LatchIdx` that is known to be valid in a given Aig.
-  This allows packing the proof of validity together with the index.
--/
-abbrev In (aig : Aig) := { idx : LatchIdx // idx.validIn aig }
-
-/--
-  Cast an `LatchIdx` into an `LatchIdx.In aig`. This tries to use `grind` to prove that the index is
-  valid in the Aig.
--/
-@[always_inline, simp]
-abbrev castIn (idx : LatchIdx) (aig : Aig) (valid : idx.validIn aig := by grind) : LatchIdx.In aig :=
-  ⟨idx, valid⟩
-
-end LatchIdx
-
-attribute [local simp, local grind =] InputIdx.validIn_def LatchIdx.validIn_def
-
-/-- NOTE: Do not rely on this function externally! -/
-@[always_inline]
-def instGetElemVar.impl (aig : Aig) (var : Var) (valid : var.validIn aig := by grind) : Node :=
-  NodeData.toNode aig._nodes[var] var
-
-/--
-  Lookup the node defining a particular variable in the Aig.
--/
-@[always_inline]
-instance instGetElemVar : GetElem Aig Var Node (fun aig var => var.validIn aig) where
-  getElem aig var h :=
-    instGetElemVar.impl aig var h
-
-private theorem getElem_eq' {var : Var} {valid : var.validIn aig} :
-    aig[var]'valid = NodeData.toNode aig._nodes[var] var := by
-  simp [instGetElemVar, instGetElemVar.impl]
+namespace Aig
+attribute [local grind] inputs latches
 
 /--
   An Aig with just the constant node.
@@ -565,7 +461,7 @@ namespace InputIdx
 -/
 @[inline]
 def getVar (idx : InputIdx) (aig : Aig) (valid : idx.validIn aig := by grind) : Var :=
-  aig._inputs[idx].val.var
+  aig.inputs[idx].var
 
 @[inline, inherit_doc getVar]
 def getVar? (idx : InputIdx) (aig : Aig) : Option Var :=
@@ -613,7 +509,7 @@ namespace LatchIdx
 -/
 @[inline]
 def getVar (idx : LatchIdx) (aig : Aig) (valid : idx.validIn aig := by grind) : Var :=
-  aig._latches[idx].val.var
+  aig.latches[idx].var
 
 @[inline, inherit_doc getVar]
 def getVar? (idx : LatchIdx) (aig : Aig) : Option Var :=
@@ -653,7 +549,7 @@ def getLit! (idx : LatchIdx) (aig : Aig) : Option Lit :=
 -/
 @[inline]
 def getNext (idx : LatchIdx) (aig : Aig) (valid : idx.validIn aig := by grind) : Lit :=
-  aig._latches[idx].val.next
+  aig.latches[idx].next
 
 @[inline, inherit_doc getNext]
 def getNext? (idx : LatchIdx) (aig : Aig) : Option Lit :=
@@ -673,7 +569,7 @@ def getNext! (idx : LatchIdx) (aig : Aig) : Option Lit :=
 -/
 @[inline]
 def getReset (idx : LatchIdx) (aig : Aig) (valid : idx.validIn aig := by grind) : Option Lit :=
-  aig._latches[idx].val.reset
+  aig.latches[idx].reset
 
 @[inline, inherit_doc getReset]
 def getReset? (idx : LatchIdx) (aig : Aig) : Option (Option Lit) :=
@@ -742,11 +638,11 @@ def validIn (idx : LeafIdx) (aig : Aig) : Prop :=
   | .input idx
   | .latch idx => idx.validIn aig
 
-instance {idx : InputIdx} : Coe (idx.validIn aig) ((idx : LeafIdx).validIn aig) where
-  coe := by grind [validIn]
+instance {idx : InputIdx} : Coe (idx ∈ aig.inputs) ((idx : LeafIdx).validIn aig) where
+  coe := by grind
 
-instance {idx : LatchIdx} : Coe (idx.validIn aig) ((idx : LeafIdx).validIn aig) where
-  coe := by grind [validIn]
+instance {idx : LatchIdx} : Coe (idx ∈ aig.latches) ((idx : LeafIdx).validIn aig) where
+  coe := by grind
 
 @[always_inline]
 instance {idx : LeafIdx} {aig : Aig} : Decidable (idx.validIn aig) :=
@@ -754,20 +650,6 @@ instance {idx : LeafIdx} {aig : Aig} : Decidable (idx.validIn aig) :=
   | .input idx
   | .latch idx =>
     decidable_of_bool (idx.validIn aig) (by grind)
-
-abbrev In (aig : Aig) := { idx : LeafIdx // idx.validIn aig }
-
-@[always_inline, simp]
-abbrev castIn (idx : LeafIdx) (aig : Aig) (valid : idx.validIn aig := by grind) : LeafIdx.In aig :=
-  ⟨idx, valid⟩
-
-@[always_inline]
-instance : Coe (InputIdx.In aig) (LeafIdx.In aig) where
-  coe idx := ⟨idx, idx.property⟩
-
-@[always_inline]
-instance : Coe (LatchIdx.In aig) (LeafIdx.In aig) where
-  coe idx := ⟨idx, idx.property⟩
 
 /--
   Lookup the variable(CI) defined by this leaf in the Aig.
@@ -859,7 +741,7 @@ private def moveInput (aig : Aig) (old new : InputIdx) (valid : old.validIn aig 
 private def moveLatch (aig : Aig) (old new : LatchIdx) (valid : old.validIn aig := by grind) (notvalid : ¬new.validIn aig ∨ new = old := by grind) : Aig :=
   { aig with _latches := aig._latches.move old new }
 
-attribute [local grind] InputIdx.validIn LatchIdx.validIn newInputIdx newLatchIdx
+attribute [local simp, local grind] newInputIdx newLatchIdx nodes
 
 /--
   Append an input with a new index to the Aig, returning the index of the input.
@@ -971,9 +853,9 @@ def changeInputIdx (aig : Aig) (old new : InputIdx)
     (valid : old.validIn aig := by grind)
     (varValid : (old.getVar aig).validIn aig := by grind)
     (unused : ¬new.validIn aig ∨ old = new := by grind) : Aig :=
-  let data := aig._inputs[old]
+  let data := aig.inputs[old]
   let aig := aig.moveInput old new
-  let aig := aig.setNode data.val.var (.input new data.val.var) (by grind [InputIdx.getVar, Var.validIn, moveInput, nodes])
+  let aig := aig.setNode data.var (.input new data.var) (by grind [moveInput, InputIdx.getVar])
   aig
 
 /--
@@ -1049,9 +931,9 @@ def changeLatchIdx (aig : Aig) (old new : LatchIdx)
     (valid : old.validIn aig := by grind)
     (varValid : (old.getVar aig).validIn aig := by grind)
     (unused : ¬new.validIn aig ∨ old = new := by grind) : Aig :=
-  let data := aig._latches[old]
+  let data := aig.latches[old]
   let aig := aig.moveLatch old new
-  let aig := aig.setNode data.val.var (.latch new data.val.var) (by grind [LatchIdx.getVar, Var.validIn, moveLatch, nodes])
+  let aig := aig.setNode data.var (.latch new data.var) (by grind [LatchIdx.getVar, moveLatch])
   aig
 
 /--
@@ -1078,7 +960,7 @@ def andToInput (aig : Aig) (var : Var)
     (isAnd : aig[var] matches .and _ _ := by grind) : Aig × InputIdx :=
   let idx := aig.newInputIdx
   let aig := aig.setNode var <| .input idx var
-  let aig := aig.pushInput { var } (by simp only [instGetElemVar, instGetElemVar.impl] at isAnd; grind)
+  let aig := aig.pushInput { var }
   (aig, idx)
 
 /--
@@ -1101,7 +983,7 @@ def andToLatch (aig : Aig) (var : Var) (next : Lit) (reset : Option Lit := none)
     (isAnd : aig[var] matches .and _ _ := by grind) : Aig × LatchIdx :=
   let idx := aig.newLatchIdx
   let aig := aig.setNode var <| .latch idx var
-  let aig := aig.pushLatch { var, next, reset } (by simp only [instGetElemVar, instGetElemVar.impl] at isAnd; grind)
+  let aig := aig.pushLatch { var, next, reset }
   (aig, idx)
 
 /--
@@ -1142,7 +1024,7 @@ def rewriteAnd! (aig : Aig) (var : Var) (lhs rhs : Lit) : Option Aig := do
 -- of a variable's current type, deallocing if needed
 
 /--
-A custom iterator type for the forward iteration of variables that is easy to reason about.
+  A custom iterator type for the forward iteration of variables that is easy to reason about.
 -/
 @[ext]
 structure VarIter (aig : Aig) where

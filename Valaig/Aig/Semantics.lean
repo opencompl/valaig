@@ -603,3 +603,5 @@ grind_pattern Unreachable_mono => new.Unreachable lit, old ≤ new
 def Live (aig : Aig) (lit : Lit) (wf : aig.WF := by grind) : Prop :=
   ∀ assign frame, ∃ frame',
     frame ≤ frame' ∧ ⟦aig, lit, frame', assign⟧c
+
+end Valaig.Aig

@@ -3,11 +3,13 @@ module
 public import Std.Data.ExtHashMap
 public meta import Valaig.Meta.FlatInd
 public import Valaig.Data.Niche.Option
-public import Valaig.Data.ArrayMap
+public import Valaig.Data.Map.Array
 public import Valaig.Data.Class.DecidableExists
+public import Std.Data.HashMap
 
 public section
 namespace Valaig.Btor2
+open Data (Map)
 
 structure BVSort where
   width : Nat
@@ -197,26 +199,26 @@ instance : DecidableRel ordered :=
     <;> infer_instance
 
 section ext
-variable {γ : Type} [Data.Class.Map Idx Op γ] [Data.Class.Map.Ext γ]
+variable {γ : Type} [Map Idx Op γ]
 
 open Data.Class.DecidableExists in
 instance {a : «Sort»} : Matcher (a = .bv ·) (match a with | .bv bv => bv | _ => none) (fun _ _ => True) where
 
 @[specialize]
-instance [Data.Class.Map.DecidableExt γ] {op : @& Op} {map : @& γ} : Decidable (op.validIn map) := by
+instance [Map.DecidableMem γ] {op : @& Op} {map : @& γ} : Decidable (op.validIn map) := by
   unfold validIn
   cases op
   <;> infer_instance
 
 private theorem validIn_mono {op : Op} {old new : γ}
-      (mono : (Data.Class.Map.ext old) ≤ (Data.Class.Map.ext new)) (h : op.validIn old) :
+      (mono : old ≤ new) (h : op.validIn old) :
     op.validIn new := by
   revert h
   unfold validIn
   cases op
   <;> grind
 
-grind_pattern validIn_mono => op.validIn old, (Data.Class.Map.ext old) ≤ (Data.Class.Map.ext new)
+grind_pattern validIn_mono => op.validIn old, old ≤ new
 
 end ext
 
@@ -253,7 +255,7 @@ structure Btor2 where
   hconstraints : ∀ i ∈ constraints, i.idx ∈ nodes := by grind
 
 namespace Btor2
-
+open Data (Map)
 attribute [local grind .] wf houtputs hbads hconstraints
 
 def empty : Btor2 where
@@ -279,33 +281,29 @@ def size (btor : Btor2) : Nat :=
 def nextIdx (btor : Btor2) : Idx :=
   btor.nodes.nextKey
 
-instance instMem : Membership Idx Btor2 where
-  mem btor idx := idx ∈ btor.nodes
+@[always_inline]
+instance : Map Idx Op Btor2 :=
+  .mapState (·.nodes)
+
+@[inline]
+instance : Map.DecidableMem Btor2 := by
+  simp only [Map.DecidableMem, Map.mem]
+  infer_instance
 
 @[local grind =]
 theorem mem_iff_mem_nodes {idx : Idx} {btor : Btor2} :
     idx ∈ btor ↔ idx ∈ btor.nodes := by
   rfl
 
-@[inline]
-instance : DecidableRel instMem.mem := by
-  simp +instances only [instMem]
-  infer_instance
+@[local grind =]
+theorem getElem_eq_getElem_node {idx : Idx} {btor : Btor2} h :
+    btor[idx]'h = btor.nodes[idx] := by
+  rfl
 
-instance instGetElem? : GetElem? Btor2 Idx Op Membership.mem where
-  getElem btor idx h := btor.nodes[idx]'h
-  getElem? btor idx := btor.nodes[idx]?
-
-instance : LawfulGetElem Btor2 Idx Op Membership.mem where
-  getElem?_def := by simp +instances only [instGetElem?, getElem?_def, instMem]; simp
-
-instance : Data.Class.Map Idx Op Btor2 where
-instance : Data.Class.Map.Ext Btor2 where
-  ext e := Data.Class.Map.ext e.nodes
-
-instance : Data.Class.Map.DecidableExt Btor2 := by
-  simp only [Data.Class.Map.DecidableExt, Data.Class.Map.ext]
-  infer_instance
+@[local grind =]
+theorem size_eq_size_nodes {btor : Btor2} :
+    Map.size btor = btor.size := by
+  rfl
 
 variable {btor : Btor2}
 
@@ -313,7 +311,7 @@ variable {btor : Btor2}
 theorem validIn_iff_validIn_nodes {op : Op} :
     op.validIn btor ↔ op.validIn btor.nodes := by
   unfold Op.validIn
-  simp +instances only [instExtIdxOp]
+  <;> simp +instances only [instMapIdxOp, Map.getElem_mapState, Map.mem_mapState]
 
 @[always_inline]
 def add (btor : Btor2) (op : Op) (valid : op.validIn btor := by grind) : Btor2 × Idx :=

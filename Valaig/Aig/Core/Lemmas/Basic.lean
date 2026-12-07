@@ -9,7 +9,7 @@ public section
 namespace Valaig.Aig
 variable {aig : Aig}
 
-attribute [local grind] nodes inputs latches
+attribute [local simp, local grind] nodes inputs latches
 attribute [local simp, local grind]
   size numInputs numLatches
   maxVar nextVar newInputIdx newLatchIdx
@@ -29,42 +29,41 @@ attribute [local simp, local grind]
 
 attribute [local simp] Option.bind
 
-@[simp, grind norm]
-theorem size_eq :
-    aig.size = aig.nodes.size := by
-  grind
-
 @[simp]
 theorem size_ne_zero :
     aig.nodes.size > 0 := by
-  simp [nodes]
+  simp
 
 grind_pattern size_ne_zero => aig.nodes.size
 
 @[simp, grind norm]
 theorem numInputs_eq :
     aig.numInputs = aig.inputs.size := by
-  grind
+  rfl
 
 @[simp, grind norm]
 theorem numLatches_eq :
     aig.numLatches = aig.latches.size := by
-  grind
+  rfl
 
 @[simp, grind =]
 theorem idx_maxVar :
     aig.maxVar.idx = aig.size - 1 := by
   grind
 
-theorem validIn_iff {var : Var} :
-    var.validIn aig ↔ var.idx < aig.size := by
+theorem mem_iff_lt {var : Var} :
+    var ∈ aig ↔ var.idx < aig.size := by
   rfl
 
-grind_pattern validIn_iff => var.idx, aig.size
+grind_pattern mem_iff_lt => var.idx, aig.size
+
+theorem mem_nodes_iff_lt {var : Var} :
+    var ∈ aig.nodes ↔ var < aig.nextVar := by
+  grind
 
 @[simp, grind =]
-theorem validIn_maxVar {var : Var} :
-    var ≤ aig.maxVar ↔ var.validIn aig := by
+theorem lt_maxVar_iff_mem {var : Var} :
+    var ≤ aig.maxVar ↔ var ∈ aig := by
   grind
 
 @[simp, grind =]
@@ -92,45 +91,24 @@ theorem mem_latches_newLatchIdx :
     aig.newLatchIdx ∉ aig.latches := by
   grind
 
-@[simp, grind norm]
-theorem var_validIn {var : Var} :
-    var.validIn aig ↔ var ∈ aig.nodes := by
-  grind [validIn_iff]
-
-attribute [local grind =] validIn_iff
-
-theorem mem_nodes_iff {var : Var} :
-    var ∈ aig.nodes ↔ var < aig.nextVar := by
-  grind
-
-@[simp, grind norm]
-theorem input_validIn {idx : InputIdx} :
-    idx.validIn aig ↔ idx ∈ aig.inputs := by
-  grind [InputIdx.validIn]
-
-@[simp, grind norm]
-theorem latch_validIn {idx : LatchIdx} :
-    idx.validIn aig ↔ idx ∈ aig.latches := by
-  grind [LatchIdx.validIn]
-
 /-
-  Some basic lemmas about index validity.
+  Some basic lemmas about membership.
 -/
 section validIn
 
-theorem validIn_mono {var var' : Var} (valid : var.validIn aig) (order : var' < var) :
-    var'.validIn aig := by
+theorem mem_nodes_lt {var var' : Var} (mem : var ∈ aig.nodes) (order : var' < var) :
+    var' ∈ aig.nodes := by
   grind
 
-grind_pattern validIn_mono => var.validIn aig, var'.validIn aig, var' < var
+grind_pattern mem_nodes_lt => var ∈ aig, var' ∈ aig, var' < var
 
 @[simp, grind .]
 theorem mem_nodes_constant:
     Var.constant ∈ aig.nodes := by
-  grind
+  grind [mem_iff_lt]
 
 @[simp, grind .]
-theorem false_validIn :
+theorem false_not_validIn :
     Lit.false.validIn aig := by
   grind
 
@@ -139,12 +117,6 @@ theorem true_validIn :
     Lit.true.validIn aig := by
   grind
 
-@[simp]
-theorem validIn_size {var : Var} :
-    var.idx < aig.nodes.size ↔ var.validIn aig := by
-  grind
-
-grind_pattern validIn_size => aig.nodes.size ≤ var.idx
 
 @[simp, grind =]
 theorem validIn_mapToVar {lit : Lit} {var : Var} :
@@ -157,11 +129,6 @@ theorem validIn_mapTo {lit new : Lit} :
   grind
 
 end validIn
-
-@[simp, grind norm]
-theorem getElem_eq {var : Var} valid :
-    aig[var]'valid = aig.nodes[var] := by
-  cbv
 
 @[simp, grind =]
 theorem getElem_nodes_constant :
@@ -389,7 +356,7 @@ theorem asLatch_eq {idx : LatchIdx} :
 theorem validIn_iff {idx : LeafIdx} :
     idx.validIn aig ↔
     match idx with
-    | .input idx => idx.validIn aig
+    | .input idx
     | .latch idx => idx.validIn aig := by
   grind
 
@@ -454,12 +421,12 @@ end LeafIdx
 @[simp, grind =]
 theorem inputToLatch!_eq {idx : InputIdx} {next : Lit} {reset : Option Lit} valid varValid :
     aig.inputToLatch! idx next reset = aig.inputToLatch idx next reset valid varValid := by
-  simp; grind
+  grind
 
 @[grind →]
 theorem inputToLatch!_some {idx : InputIdx} {next : Lit} {reset : Option Lit} {res : Aig × LatchIdx}
     (ok : aig.inputToLatch! idx next reset = res) :
-    res = aig.inputToLatch idx next reset (varValid := by simp at ok; grind) := by
+    res = aig.inputToLatch idx next reset := by
   grind
 
 /-
@@ -469,12 +436,12 @@ theorem inputToLatch!_some {idx : InputIdx} {next : Lit} {reset : Option Lit} {r
 @[simp, grind =]
 theorem inputToAnd!_eq {idx : InputIdx} {lhs rhs : Lit} valid varValid :
     aig.inputToAnd! idx lhs rhs = aig.inputToAnd idx lhs rhs valid varValid := by
-  simp; grind
+  grind
 
 @[grind →]
 theorem inputToAnd!_some {idx : InputIdx} {lhs rhs : Lit} {aig' : Aig}
     (ok : aig.inputToAnd! idx lhs rhs = aig') :
-    aig' = aig.inputToAnd idx lhs rhs (varValid := by simp at ok; grind) := by
+    aig' = aig.inputToAnd idx lhs rhs := by
   grind
 
 /-
@@ -484,13 +451,11 @@ theorem inputToAnd!_some {idx : InputIdx} {lhs rhs : Lit} {aig' : Aig}
 @[simp, grind =]
 theorem changeInputIdx!_eq {old new : InputIdx} valid varValid unused :
     aig.changeInputIdx! old new = aig.changeInputIdx old new valid varValid unused := by
-  simp; grind
+  grind
 
 @[grind →]
 theorem changeInputIdx!_some {old new : InputIdx} {aig' : Aig} (ok : aig.changeInputIdx! old new = aig') :
-    aig' = aig.changeInputIdx old new
-      (varValid := by simp at ok; grind)
-      (unused := by simp at ok; grind) := by
+    aig' = aig.changeInputIdx old new := by
   grind
 
 /-
@@ -500,11 +465,11 @@ theorem changeInputIdx!_some {old new : InputIdx} {aig' : Aig} (ok : aig.changeI
 @[simp, grind =]
 theorem latchToInput!_eq {idx : LatchIdx} valid varValid :
     aig.latchToInput! idx = aig.latchToInput idx valid varValid := by
-  simp; grind
+  grind
 
 @[grind →]
 theorem latchToInput!_some {idx : LatchIdx} {res : Aig × InputIdx} (ok : aig.latchToInput! idx = res) :
-    res = aig.latchToInput idx (varValid := by simp at ok; grind) := by
+    res = aig.latchToInput idx := by
   grind
 
 /-
@@ -514,12 +479,12 @@ theorem latchToInput!_some {idx : LatchIdx} {res : Aig × InputIdx} (ok : aig.la
 @[simp, grind =]
 theorem latchToAnd!_eq {idx : LatchIdx} {lhs rhs : Lit} valid varValid :
     aig.latchToAnd! idx lhs rhs = aig.latchToAnd idx lhs rhs valid varValid := by
-  simp; grind
+  grind
 
 @[grind →]
 theorem latchToAnd!_some {idx : LatchIdx} {lhs rhs : Lit} {aig' : Aig}
     (ok : aig.latchToAnd! idx lhs rhs = aig') :
-    aig' = aig.latchToAnd idx lhs rhs (varValid := by simp at ok; grind) := by
+    aig' = aig.latchToAnd idx lhs rhs := by
   grind
 
 /-
@@ -529,13 +494,11 @@ theorem latchToAnd!_some {idx : LatchIdx} {lhs rhs : Lit} {aig' : Aig}
 @[simp, grind =]
 theorem changeLatchIdx!_eq {old new : LatchIdx} valid varValid unused :
     aig.changeLatchIdx! old new = aig.changeLatchIdx old new valid varValid unused := by
-  simp; grind
+  grind
 
 @[grind →]
 theorem changeLatchIdx!_some {old new : LatchIdx} {aig' : Aig} (ok : aig.changeLatchIdx! old new = aig') :
-    aig' = aig.changeLatchIdx old new
-      (varValid := by simp at ok; grind)
-      (unused := by simp at ok; grind) := by
+    aig' = aig.changeLatchIdx old new := by
   grind
 
 /-
@@ -545,13 +508,13 @@ theorem changeLatchIdx!_some {old new : LatchIdx} {aig' : Aig} (ok : aig.changeL
 @[simp, grind =]
 theorem andToInput!_eq {var : Var} valid isAnd :
     aig.andToInput! var = aig.andToInput var valid isAnd := by
-  simp; grind
+  grind
 
 @[grind →]
 theorem andToInput!_some {var : Var} {res : Aig × InputIdx}
     (ok : aig.andToInput! var = res) :
-    res = aig.andToInput var (isAnd := by simp at ok; grind) := by
-  simp at ok; grind
+    res = aig.andToInput var := by
+  grind
 
 /-
   `andToLatch!`.
@@ -560,13 +523,13 @@ theorem andToInput!_some {var : Var} {res : Aig × InputIdx}
 @[simp, grind =]
 theorem andToLatch!_eq {var : Var} {next : Lit} {reset : Option Lit} valid isAnd :
     aig.andToLatch! var next reset = aig.andToLatch var next reset valid isAnd := by
-  simp; grind
+  grind
 
 @[grind →]
 theorem andToLatch!_some {var : Var} {next : Lit} {reset : Option Lit} {res : Aig × LatchIdx}
     (ok : aig.andToLatch! var next reset = res) :
-    res = aig.andToLatch var next reset (isAnd := by simp at ok; grind) := by
-  simp at ok; grind
+    res = aig.andToLatch var next reset := by
+  grind
 
 /-
   `rewriteAnd!`.
@@ -575,12 +538,12 @@ theorem andToLatch!_some {var : Var} {next : Lit} {reset : Option Lit} {res : Ai
 @[simp, grind =]
 theorem rewriteAnd!_eq {var : Var} {lhs rhs : Lit} valid isAnd :
     aig.rewriteAnd! var lhs rhs = aig.rewriteAnd var lhs rhs valid isAnd := by
-  simp; grind
+  grind
 
 @[grind →]
 theorem rewriteAnd!_some {var : Var} {lhs rhs : Lit} {aig' : Aig}
     (ok : aig.rewriteAnd! var lhs rhs = aig') :
-    aig' = aig.rewriteAnd var lhs rhs (isAnd := by simp at ok; grind) := by
-  simp at ok; grind
+    aig' = aig.rewriteAnd var lhs rhs := by
+  grind
 
 end Valaig.Aig

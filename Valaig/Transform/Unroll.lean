@@ -75,10 +75,9 @@ instance instWF {old : WFAig} : Data.Memo.WFVisitor (walker old) where
         simp only [denoteCV_getElem_nodes_latch this, getNext_eq]
         have : state.aig.latches[idx] = old.latches[idx] := by grind
         rw [denoteC_mono state.hmono (lit := state.aig.latches[idx].next)]
-        · rw [Data.Abstract.ExtMap.getElem_mono (mono_latches_mono state.hmono)]
+        · rw [Data.Map.getElem_mono (mono_latches_mono state.hmono)]
           · apply denoteC_of_assign_eq (wf := by grind)
             grind [assignMap]
-          · grind
         all_goals grind
     · grind
     · grind [assignMap]

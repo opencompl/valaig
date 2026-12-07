@@ -18,20 +18,17 @@ class MutView (α β : Type _) extends View α β where
       let (b, g) := f (get a) rfl
       (set a b, g)
 
+  get_set {a b} : get (set a b) = b := by grind
+  set_get {a} : set a (get a) = a := by grind
+  fst_modify {γ a} {f : (_ : _) -> _ -> β × γ} :
+    (modify a f).fst = set a (f (get a) rfl).fst := by grind
+  snd_modify {γ a} {f : (_ : _) -> _ -> β × γ} :
+    (modify a f).snd = (f (get a) rfl).snd := by grind
+
 namespace MutView
 export View (get)
+attribute [simp, grind =] get_set set_get fst_modify snd_modify
 end MutView
-
-class LawfulView (α β : Type _) [m : MutView α β] where
-  get_set {a b} : m.get (m.set a b) = b := by grind
-  set_get {a} : m.set a (m.get a) = a := by grind
-  fst_modify {γ a} {f : (_ : _) -> _ -> β × γ} :
-    (m.modify a f).fst = m.set a (f (m.get a) rfl).fst := by grind
-  snd_modify {γ a} {f : (_ : _) -> _ -> β × γ} :
-    (m.modify a f).snd = (f (m.get a) rfl).snd := by grind
-
-attribute [simp, grind =] LawfulView.set_get LawfulView.get_set
-attribute [simp, grind =] LawfulView.fst_modify LawfulView.snd_modify
 
 namespace MutView
 
@@ -39,7 +36,7 @@ namespace MutView
   Dependent modify that applies appropriate casts internally.
 -/
 @[always_inline, specialize]
-def modifyD (v : MutView α β) [LawfulView α β] {γ : β -> Type _} (a : α)
+def modifyD (v : MutView α β) {γ : β -> Type _} (a : α)
     (f : (b : β) -> b = v.get a -> (b : β) × γ b) : (a : α) × γ (v.get a) :=
   let res := (f (v.get a) rfl).fst
 
@@ -50,12 +47,12 @@ def modifyD (v : MutView α β) [LawfulView α β] {γ : β -> Type _} (a : α)
   ⟨a', cast (by grind) g⟩
 
 @[simp, grind =]
-theorem MutView.fst_modifyD {v : MutView α β} [LawfulView α β] {γ : β -> Type _} {a : α} {f} :
+theorem fst_modifyD {v : MutView α β} {γ : β -> Type _} {a : α} {f} :
     (v.modifyD a f (γ := γ)).fst = v.set a (f (v.get a) rfl).fst := by
   grind [modifyD]
 
 @[simp, grind =]
-theorem MutView.snd_modifyD {v : MutView α β} [LawfulView α β] {γ : β -> Type _} {a : α} {f} :
+theorem snd_modifyD {v : MutView α β} {γ : β -> Type _} {a : α} {f} :
     (v.modifyD a f (γ := γ)).snd = cast (by grind) (f (v.get a) rfl).snd := by
   grind [modifyD]
 

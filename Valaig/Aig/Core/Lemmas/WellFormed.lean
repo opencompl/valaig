@@ -197,13 +197,13 @@ theorem WF.lhs_mem_nodes_and :
     lhs.var ∈ aig.nodes := by
   grind
 
-grind_pattern WF.lhs_mem_nodes_and => lhs.var.validIn aig, Node.and lhs rhs, aig.nodes[var]'mem
+grind_pattern WF.lhs_mem_nodes_and => lhs.var ∈ aig, Node.and lhs rhs, aig.nodes[var]'mem
 
 theorem WF.rhs_mem_nodes_and :
     rhs.var ∈ aig.nodes := by
   grind
 
-grind_pattern WF.rhs_mem_nodes_and => rhs.var.validIn aig, Node.and lhs rhs, aig.nodes[var]'mem
+grind_pattern WF.rhs_mem_nodes_and => rhs.var ∈ aig, Node.and lhs rhs, aig.nodes[var]'mem
 
 end AcyclicGates
 
@@ -862,7 +862,7 @@ theorem ResetsValid_inputToLatch
       | none => True
       | some lit => lit.validIn aig) :
     (aig.inputToLatch idx next reset valid varValid).fst.ResetsValid := by
-  grind
+  cases reset <;> grind
 
 @[simp, grind .]
 theorem NextsValid_inputToLatch
@@ -1380,14 +1380,16 @@ theorem LatchIdxsValid_andToLatch isAnd
 theorem ResetsValid_andToLatch_none isAnd
     (resetsValid : aig.ResetsValid) :
     (aig.andToLatch var next none valid isAnd).fst.ResetsValid := by
-  grind
+  intro idx h
+  split <;> grind
 
 @[simp]
 theorem ResetsValid_andToLatch_some isAnd {reset : Lit}
     (resetsValid : aig.ResetsValid)
     (resetValid : reset.validIn aig) :
     (aig.andToLatch var next reset valid isAnd).fst.ResetsValid := by
-  grind
+  intro idx h
+  split <;> grind
 
 @[grind .]
 theorem ResetsValid_andToLatch isAnd
@@ -1397,7 +1399,8 @@ theorem ResetsValid_andToLatch isAnd
       | none => True
       | some lit => lit.validIn aig) :
     (aig.andToLatch var next reset valid isAnd).fst.ResetsValid := by
-  grind
+  intro idx h
+  split <;> grind
 
 @[simp, grind .]
 theorem NextsValid_andToLatch isAnd

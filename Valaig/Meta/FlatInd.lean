@@ -1,6 +1,6 @@
 module
 
-public import Valaig.Data.Class.Map
+public import Valaig.Data.Map.Basic
 public import Lean.Elab.Term
 public import Lean.Elab.Match
 public import Lean.Util.CollectLooseBVars
@@ -323,29 +323,26 @@ def mkOrdered (ind : Inductive) : M Unit := do
 -/
 def mkValidIn (ind : Inductive) : M Unit := do
   withLocalDecl `γ .implicit (mkSort 1) fun γ => do
-  withLocalDecl `instMap .instImplicit (←mkAppM ``Valaig.Data.Class.Map #[(←indexType), (←type), γ]) fun instMap => do
-  withLocalDecl `instExt .instImplicit (←mkAppOptM ``Valaig.Data.Class.Map.Ext #[(←indexType), (←type), γ, none]) fun instExt => do
+  withLocalDecl `instMap .instImplicit (←mkAppM ``Valaig.Data.Map #[(←indexType), (←type), γ]) fun instMap => do
   withLocalDecl `map .default γ fun map => do
-
-  let extView ← mkAppM ``Valaig.Data.Class.Map.ext #[map]
 
   let cases ← ind.ctors.mapM fun c => do
     c.matchBody fun args unused _ => do
       mkExistsFVars (unused.map (·.snd)) (usedOnly := true) <| ←
         conjTerms <| Array.flatten <| ←args.filterMapM fun (b, e) =>
           b.inst.mapM fun args => do
-            let hType ← mkAppM ``Membership.mem #[extView, e]
+            let hType ← mkAppM ``Membership.mem #[map, e]
 
             let mut equalities := #[]
             for h : i in 0...args.args.size do
               let computed := args.args[i]
               equalities := equalities.push <| ←withExists `_h hType fun h => do
-                let val ← mkAppM ``getElem #[extView, e, h]
+                let val ← mkAppM ``getElem #[map, e, h]
                 let stored ← mkAppM (←ind.fieldName i) #[val]
                 mkEq stored computed
             return equalities
 
-  let args := #[γ, instMap, instExt, map]
+  let args := #[γ, instMap, map]
   mkMatcherInst ((←name) ++ `validIn) (mkSort 0) args cases
 
 def addFlattenedInductive (info : InductiveVal) (flatName : Ident) (idx : Term) : AttrM Unit := do

@@ -118,7 +118,7 @@ private def internal (old : WFAig) (cert : Aiger) (certWf : cert.aig.WF := by gr
     |> Data.Iter.Deterministic.wrap
     |>.attachWith _ (by simp)
     |>.fold (init := ⟨state.aig, by grind⟩)
-    fun (aig : { aig : WFAig // old ≤ aig ∧ aig.nodes = state.aig.nodes ∧ ∀ (idx : LatchIdx), idx.validIn state.aig → idx.validIn aig})
+    fun (aig : { aig : WFAig // old ≤ aig ∧ aig.nodes = state.aig.nodes ∧ ∀ (idx : LatchIdx), idx ∈ state.aig.latches → idx ∈ aig.latches})
         (elem : { e : (LatchIdx × LatchIdx) // state.deferredLatches[e.fst]? = e.snd }) =>
 
       let (eq:=_) (key, val) := elem.val

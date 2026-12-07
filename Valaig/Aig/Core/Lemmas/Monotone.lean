@@ -6,17 +6,31 @@ import Valaig.Aig.Core.Lemmas.Basic
 public section
 namespace Valaig.Aig
 
-@[simp]
+@[simp, grind norm]
 theorem mono_eq {old new : Aig} :
     old.Monotone new ↔ old ≤ new := by
   rfl
 
-instance : Std.IsPreorder Aig := by
-  apply Std.IsPreorder.of_le
-  <;> constructor
-  <;> grind [=_ mono_eq, Monotone]
+@[simp, grind .]
+theorem mono_rfl {aig : Aig} :
+    aig ≤ aig := by
+  constructor <;> grind
 
-attribute [grind norm] mono_eq
+@[simp]
+theorem mono_trans {a b c : Aig} :
+    a ≤ b → b ≤ c → a ≤ c := by
+  intro hab hbc
+  constructor
+  · grind [hab.nodes, hbc.nodes]
+  · grind [hab.inputs, hbc.inputs]
+  · grind [hab.latches, hbc.latches]
+
+grind_pattern mono_trans => a ≤ c, a ≤ b
+grind_pattern mono_trans => a ≤ c, b ≤ c
+
+instance : Std.IsPreorder Aig where
+  le_refl := by apply mono_rfl
+  le_trans := by apply mono_trans
 
 section Monotone
 variable {old new : Aig} (mono : old ≤ new)
@@ -40,21 +54,21 @@ theorem mono_latches_mono :
 @[grind .]
 theorem size_nodes_mono :
     old.nodes.size ≤ new.nodes.size :=
-  mono.nodes.sized
+  mono.nodes.size_mono
 
 grind_pattern size_nodes_mono => new.size, old ≤ new
 
 @[grind .]
 theorem size_inputs_mono :
     old.inputs.size ≤ new.inputs.size :=
-  mono.inputs.sized
+  mono.inputs.size_mono
 
 grind_pattern size_inputs_mono => new.size, old ≤ new
 
 @[grind .]
 theorem size_latches_mono :
     old.latches.size ≤ new.latches.size :=
-  mono.latches.sized
+  mono.latches.size_mono
 
 grind_pattern size_latches_mono => new.size, old ≤ new
 
