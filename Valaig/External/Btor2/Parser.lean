@@ -1,10 +1,9 @@
 module
 
 public import Valaig.External.Btor2.Basic
-public import Valaig.Data.Map.Array
-public import Std.Internal.Parsec
+import Valaig.Data.Map.Array
+import Std.Internal.Parsec
 
-public section
 namespace Valaig.Btor2.Parser
 
 structure State where
@@ -18,8 +17,6 @@ def State.empty : State where
   sorts := .empty
   nodes := .empty
   btor := .empty
-
-section Parser
 
 open Std.Internal.Parsec ByteArray
 
@@ -207,97 +204,107 @@ where
       return .arr { idx, elem }
     | _ => liftM (m := Parser) <| fail s!"Unrecognised sort {sort}"
 
-def parseOpBody (id : Nat) (sort : «Sort») (tag : String) : M Idx := do
+def parseOpBody (id : @& Nat) (sort : @& «Sort») (tag : @& String) : M Idx := do
+  if let some tag := Op.Tag.fromString tag then
+    return ←parseTag tag
+
   match tag with
-  | "const"   => let ⟨w, n⟩ ← parseBinConst; addOp (.const w n .const)
   | "constd"  => let w ← bv; addOp (.const w (←parseDecConst w.width) .constd)
   | "consth"  => let ⟨w, n⟩ ← parseHexConst; addOp (.const w n .consth)
-
-  | "input"   => addOp (.input sort)
-  | "state"   => addOp (.state sort none none)
-
   | "init"
-  | "next"    => let s ← nid; let _ ← nid; return s
-
-  | "one"     => addOp (.one (←bv))
-  | "ones"    => addOp (.ones (←bv))
-  | "zero"    => addOp (.zero (←bv))
-
-  | "not"     => addOp (.not (←bv) (←nid))
-  | "inc"     => addOp (.inc (←bv) (←nid))
-  | "dec"     => addOp (.dec (←bv) (←nid))
-  | "neg"     => addOp (.neg (←bv) (←nid))
-  | "redand"  => addOp (.redand (←nid))
-  | "redor"   => addOp (.redand (←nid))
-  | "redxor"  => addOp (.redxor (←nid))
-
-  | "iff"     => addOp (.iff (←nid) (←nid))
-  | "implies" => addOp (.implies (←nid) (←nid))
-  | "eq"      => addOp (.eq (←nid) (←nid))
-  | "neq"     => addOp (.neq (←nid) (←nid))
-  | "ugt"     => addOp (.ugt (←nid) (←nid))
-  | "sgt"     => addOp (.sgt (←nid) (←nid))
-  | "ugte"    => addOp (.ugte (←nid) (←nid))
-  | "sgte"    => addOp (.sgte (←nid) (←nid))
-  | "ult"     => addOp (.ult (←nid) (←nid))
-  | "slt"     => addOp (.slt (←nid) (←nid))
-  | "ulte"    => addOp (.ulte (←nid) (←nid))
-  | "slte"    => addOp (.slte (←nid) (←nid))
-
-  | "and"     => addOp (.and (←bv) (←nid) (←nid))
-  | "nand"    => addOp (.nand (←bv) (←nid) (←nid))
-  | "nor"     => addOp (.nor (←bv) (←nid) (←nid))
-  | "or"      => addOp (.or (←bv) (←nid) (←nid))
-  | "xnor"    => addOp (.xnor (←bv) (←nid) (←nid))
-  | "xor"     => addOp (.xor (←bv) (←nid) (←nid))
-  | "rol"     => addOp (.rol (←bv) (←nid) (←nid))
-  | "sll"     => addOp (.sll (←bv) (←nid) (←nid))
-  | "sra"     => addOp (.sra (←bv) (←nid) (←nid))
-  | "srl"     => addOp (.srl (←bv) (←nid) (←nid))
-
-  | "add"     => addOp (.add (←bv) (←nid) (←nid))
-  | "mul"     => addOp (.mul (←bv) (←nid) (←nid))
-  | "udiv"    => addOp (.udiv (←bv) (←nid) (←nid))
-  | "sdiv"    => addOp (.sdiv (←bv) (←nid) (←nid))
-  | "smod"    => addOp (.smod (←bv) (←nid) (←nid))
-  | "urem"    => addOp (.urem (←bv) (←nid) (←nid))
-  | "srem"    => addOp (.srem (←bv) (←nid) (←nid))
-  | "sub"     => addOp (.sub (←bv) (←nid) (←nid))
-
-  | "uaddo"   => addOp (.uaddo (←nid) (←nid))
-  | "saddo"   => addOp (.saddo (←nid) (←nid))
-  | "udivo"   => addOp (.udivo (←nid) (←nid))
-  | "sdivo"   => addOp (.sdivo (←nid) (←nid))
-  | "umulo"   => addOp (.umulo (←nid) (←nid))
-  | "smulo"   => addOp (.smulo (←nid) (←nid))
-  | "usubo"   => addOp (.usubo (←nid) (←nid))
-  | "ssubo"   => addOp (.ssubo (←nid) (←nid))
-
-  | "uext"    => parseExt (.uext · ·)
-  | "sext"    => parseExt (.sext · ·)
-  | "slice"   =>
-    let node ← nid
-    let u ← parseNat
-    let l ← parseNat
-    addOp (.slice (u + 1 - l) node l)
-
-  | "concat"  =>
-    let x ← nid
-    let y ← nid
-    let some («Sort».bv n) := (←get).btor[x]?.map (·.sort)
-      | failM s!"Expected bitvector input sort at {id}"
-    let some («Sort».bv m) := (←get).btor[y]?.map (·.sort)
-      | failM s!"Expected bitvector input sort at {id}"
-    addOp (.concat (n + m) x y)
-
-  | "read"    => addOp (.read (←arr) (←nid) (←nid))
-
-  | "ite"     => addOp (.ite (←bv) (←nid) (←nid) (←nid))
-  | "write"   => addOp (.write (←arr) (←nid) (←nid) (←nid))
-
-  | _ => failM s!"Unrecognised op {tag}"
+  | "next" => let s ← nid; let _ ← nid; return s
+  | _ => failM s!"Unrecognised op {tag} at {id}"
 
 where
+  @[inline]
+  parseTag  (tag : Op.Tag) : M Idx := do
+    match h : tag with
+    | .const => let ⟨w, n⟩ ← parseBinConst; addOp (.const w n .const)
+
+    | .input => addOp (.input sort)
+    | .state => addOp (.state sort none none)
+
+    | .one
+    | .ones
+    | .zero => addOp (.fromTagOf h (←bv))
+
+    | .redand
+    | .redor
+    | .redxor => addOp (.fromTagOf h (←nid))
+
+    | .not
+    | .inc
+    | .dec
+    | .neg => addOp (.fromTagOf h (←bv) (←nid))
+
+    | .iff
+    | .implies
+    | .eq
+    | .neq
+    | .ugt
+    | .sgt
+    | .ugte
+    | .sgte
+    | .ult
+    | .slt
+    | .ulte
+    | .slte => addOp (.fromTagOf h (←nid) (←nid))
+
+    | .and
+    | .nand
+    | .nor
+    | .or
+    | .xnor
+    | .xor
+    | .rol
+    | .sll
+    | .sra
+    | .srl
+    | .add
+    | .mul
+    | .udiv
+    | .sdiv
+    | .smod
+    | .urem
+    | .srem
+    | .sub => addOp (.fromTagOf h (←bv) (←nid) (←nid))
+
+    | .uaddo
+    | .saddo
+    | .udivo
+    | .sdivo
+    | .umulo
+    | .smulo
+    | .usubo
+    | .ssubo => addOp (.fromTagOf h (←nid) (←nid))
+
+    | .read => addOp (.read (←arr) (←nid) (←nid))
+    | .ite => addOp (.ite (←bv) (←nid) (←nid) (←nid))
+    | .write => addOp (.write (←arr) (←nid) (←nid) (←nid))
+
+    | .uext
+    | .sext =>
+      let node ← nid
+      let w ← parseNat
+      let some («Sort».bv n) := (←get).btor[node]?.map (·.sort)
+        | failM s!"Expected bitvector input sort at {id}"
+      addOp (.fromTagOf h (n + w) node)
+
+    | .slice =>
+      let node ← nid
+      let u ← parseNat
+      let l ← parseNat
+      addOp (.slice (u + 1 - l) node l)
+
+    | .concat =>
+      let x ← nid
+      let y ← nid
+      let some («Sort».bv n) := (←get).btor[x]?.map (·.sort)
+        | failM s!"Expected bitvector input sort at {id}"
+      let some («Sort».bv m) := (←get).btor[y]?.map (·.sort)
+        | failM s!"Expected bitvector input sort at {id}"
+      addOp (.concat (n + m) x y)
+
   addOp (op : Op) : M Idx := do
     if op.sort ≠ sort then
       failM s!"Expected sort {op.sort} at {id} but got {sort}"
@@ -319,14 +326,6 @@ where
     let .arr s := sort
       | failM s!"Expected array sort at {id}, got {sort}"
     return s
-
-  @[inline]
-  parseExt (f : BVSort -> Idx -> Op) : M Idx := do
-    let node ← nid
-    let w ← parseNat
-    let some («Sort».bv n) := (←get).btor[node]?.map (·.sort)
-      | failM s!"Expected bitvector input sort at {id}"
-    addOp (f (n + w) node)
 
 def parseLineBody (id : Nat) (tag : String) : M Unit := do
   match tag with
@@ -361,20 +360,17 @@ def parseLine : M Unit := do
   let tag ← parseTag
   parseLineBody idx tag
 
-  if let some c ← tryParse parseComment then
-    modify fun s => { s with btor := s.btor.addComment c }
+  let _ ← tryParse parseComment
 
 def run : M Unit := do
   while !(←(isEof : Parser _)) do
-    if let some c ← liftM (tryParse parseComment) then
-      let _ := c
-    else
+    if let none ← tryParse parseComment then
       parseLine
     skipNewline
 
-end Parser.Parser
+end Parser
 
-def parse (s : ByteArray) : Except String Btor2 := do
+public def parse (s : ByteArray) : Except String Btor2 := do
   let (_, s) ← Parser.run.run (.empty) |>.run s
   return s.btor
 

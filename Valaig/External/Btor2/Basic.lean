@@ -2,7 +2,6 @@ module
 
 public import Std.Data.ExtHashMap
 public meta import Valaig.Meta.FlatInd
-public import Valaig.Data.Niche.Option
 public import Valaig.Data.Map.Array
 public import Valaig.Data.Class.DecidableExists
 public import Std.Data.HashMap
@@ -251,9 +250,7 @@ structure Btor2 where
   outputs : Array Btor2.NamedIdx
   bads : Array Btor2.NamedIdx
   constraints : Array Btor2.NamedIdx
-
   symbols : Std.HashMap Btor2.Idx String
-  comments : Array String
 
   wf : ∀ i (h : i ∈ nodes), nodes[i].ordered i ∧ nodes[i].validIn nodes := by grind
   houtputs : ∀ i ∈ outputs, i.idx ∈ nodes := by grind
@@ -270,9 +267,7 @@ def empty : Btor2 where
   outputs := #[]
   bads := #[]
   constraints := #[]
-
   symbols := .emptyWithCapacity
-  comments := #[]
 
   wf := by simp
 
@@ -362,8 +357,5 @@ def addConstraint (btor : Btor2) (idx : Idx) (name : String) (mem : idx ∈ btor
 
 def addSymbol (btor : Btor2) (idx : Idx) (symb : String) : Btor2 :=
   { btor with symbols := btor.symbols.insert idx symb }
-
-def addComment (btor : Btor2) (comment : String) : Btor2 :=
-  { btor with comments := btor.comments.push comment }
 
 end Valaig.Btor2

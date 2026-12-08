@@ -12,15 +12,6 @@ namespace Veir.Meta.FlatInd
 
 open Lean Meta
 
-structure Matcher where
-  type : Name
-  dependent : Bool
-deriving Repr, Inhabited, BEq, Hashable
-
-structure State where
-  matcherCache : Std.HashMap Matcher Expr := .emptyWithCapacity
-deriving Repr, Inhabited
-
 structure Info where
   origName : Name
   flatName : Name
@@ -30,7 +21,7 @@ deriving Repr, Inhabited
 
 variable {M : Type -> Type} [Monad M] [MonadReaderOf Info M] [MonadLiftT Elab.Term.TermElabM M]
 variable [MonadError M] [MonadControlT MetaM M] [MonadLiftT MetaM M] [MonadEnv M] [MonadAttach M]
-variable [MonadLCtx M] [MonadLiftT CoreM M] [MonadStateOf State M]
+variable [MonadLCtx M] [MonadLiftT CoreM M]
 
 @[inline]
 def name : M Name := do
@@ -265,11 +256,13 @@ def mkInductive (name : Name) (type : Expr) (ctors : List Lean.Constructor) : M 
   mkBelow name
   mkBRecOn name
 
-def matcher (type : Name) (dependent : Bool := false) : M Expr := do
-  if let some expr := (←get).matcherCache[({ type, dependent } : Matcher)]? then
-    return expr
-
+def matcher (type : Name) (dependent : Bool := false) : M Name := do
+  let matcherName := type ++ if dependent then `match_dep else `match_nondep
   let env ← getEnv
+
+  if let some _ := env.find? matcherName then
+    return matcherName
+
   let some (.inductInfo info) := env.find? type
     | throwError s!"Type {type} is not defined or not an inductive."
 
@@ -284,30 +277,27 @@ def matcher (type : Name) (dependent : Bool := false) : M Expr := do
         patterns := [.ctor ctor [] [] (Std.Iter.toList <| args.iter.map (.var ·.fvarId!))]
       }
 
-  let matchType ← withLocalDecl `x BinderInfo.default (mkConst type) fun x =>
-    mkForallFVars #[x] (mkConst ``Unit)
-
   let res ← Match.mkMatcher {
-    matcherName := type ++ if dependent then `match_dep else `match_nondep
-    matchType
+    matcherName
+    matchType := mkForall `x .default (mkConst type) (mkConst ``Unit)
     discrInfos  := #[if dependent then ⟨`h⟩ else {}]
     lhss
     isSplitter  := none
   }
   res.addMatcher
 
-  modify fun s => { s with matcherCache := s.matcherCache.insert { type, dependent } res.matcher }
-  return res.matcher
+  return matcherName
 
-def mkMatch (type : Name) (result : Expr) (cases : Array Expr) : M Expr := do
+def mkMatch (type : Name) (motive : Expr -> M Expr) (cases : Array Expr) : M Expr := do
   withLocalDecl `x .default (mkConst type) fun x => do
   let m ← matcher type
 
-  let motive := mkLambda `_ .default (mkConst type) result
-  let body ← mkAppM' m (#[motive, x] ++ cases)
+  let motive ← mkLambdaFVars #[x] (←motive x)
+  let body ← mkAppM' (←mkAppM m #[motive, x]) cases
   mkLambdaFVars #[x] body
 
-def matchTelescope (type : Name) (result : Expr) (f : ConstructorVal -> Array Expr -> Expr -> M Expr) : M Expr := do
+def matchTelescope (type : Name) (motive : Expr -> M Expr)
+    (f : ConstructorVal -> Array Expr -> Expr -> M Expr) : M Expr := do
   let env ← getEnv
   let some (.inductInfo info) := env.find? type
     | throwError s!"Type {type} is not defined or not an inductive."
@@ -323,7 +313,7 @@ def matchTelescope (type : Name) (result : Expr) (f : ConstructorVal -> Array Ex
         return mkLambda `_ .default (mkConst ``Unit) res
       mkLambdaFVars args res
 
-  mkMatch type result cases
+  mkMatch type motive cases
 
 def mkDecl (name : Name) (fvars : Array Expr) (body : Expr) : M Unit := do
   let value ← mkLambdaFVars fvars body
@@ -360,7 +350,7 @@ def mkTagInd : M Unit := do
 def mkToTag : M Unit := do
   withLocalDecl `x .default (←type) fun x => do
 
-  let m ← matchTelescope (←name) (←tagType) <| fun c _ _ =>
+  let m ← matchTelescope (←name) (fun _ => tagType) <| fun c _ _ =>
     return mkConst (c.name.replacePrefix (←name) (←tagName))
 
   mkDecl ((←name) ++ `tag) #[x] (←mkAppM' m #[x])
@@ -371,12 +361,82 @@ def mkToTag : M Unit := do
 def mkTagToString : M Unit := do
   withLocalDecl `tag .default (←tagType) fun tag => do
 
-  let m ← matchTelescope (←tagName) (mkConst ``String) <| fun c _ _ => do
-    let (.str _ name) := c.name
-      | throwError s!"Unexpected anonymous name in {c.name}"
-    return mkStrLit name
+  let m ← matchTelescope (←tagName) (fun _ => return mkConst ``String) <|
+    fun c _ _ => do
+      let (.str _ name) := c.name
+        | throwError s!"Unexpected anonymous name in {c.name}"
+      return mkStrLit name
 
   mkDecl ((←tagName) ++ `toString) #[tag] (←mkAppM' m #[tag])
+
+/--
+  Convert a string to the equivalent tag, if there is one, otherwise none.
+-/
+def mkTagFromString : M Unit := do
+  withLocalDecl `s .default (mkConst ``String) fun s => do
+  let name := (←tagName) ++ `fromString
+
+  -- Build matcher for string, with default case last
+  let lhss ← (←ctors).mapM fun ctor => do
+    return {
+      ref := ←getRef
+      fvarDecls := []
+      patterns := [.val (mkStrLit ctor.name)]
+    }
+
+  let lhss := lhss.push {
+    ref := ←getRef
+    fvarDecls := [←s.fvarId!.getDecl]
+    patterns := [.var s.fvarId!]
+  }
+
+  let res ← Match.mkMatcher {
+    matcherName := name ++ `match
+    matchType   := ←mkForallFVars #[s] (mkConst ``Unit)
+    discrInfos  := #[{}]
+    lhss        := lhss.toList
+    isSplitter  := none
+  }
+  res.addMatcher
+
+  let cases ← (←ctors).mapM fun ctor => do
+    return mkLambda `_ .default (mkConst ``Unit)
+      (←mkSome (←tagType) (mkConst (←ctor.tagName)))
+  let cases := cases.push (←mkLambdaFVars #[s] (←mkNone (←tagType)))
+
+  let motive ← mkLambdaFVars #[s] (←mkAppM ``Option #[←tagType])
+  let body ← mkAppM' (←mkAppM' res.matcher #[motive, s]) cases
+  mkDecl name #[s] body
+
+/--
+  A dependent constructor for the type that takes the tag as argument.
+-/
+def mkFromTag : M Unit := do
+  withLocalDecl `tag .default (←tagType) fun tag => do
+  let m ← matchTelescope (←tagName) (fun _ => return mkSort 1) <|
+    fun c _ _ => do
+      let name := c.name.replacePrefix (←tagName) (←name)
+      inferType (mkConst name)
+
+  let typeName := (←name) ++ `fromTag.Type
+  mkDecl typeName #[tag] (←mkAppM' m #[tag])
+  setReducibleAttribute typeName
+
+  let m ← matchTelescope (←tagName) (fun x => mkAppM typeName #[x]) <|
+    fun c _ _ => do
+      let name := c.name.replacePrefix (←tagName) (←name)
+      mkAppM name #[]
+
+  let ctorName := (←name) ++ `fromTag
+  setInlineAttribute ctorName .alwaysInline
+  mkDecl ctorName #[tag] (←mkAppM' m #[tag])
+
+  withLocalDecl `x .implicit (←tagType) fun x => do
+  withLocalDecl `y .implicit (←tagType) fun y => do
+  withLocalDecl `h .default (←mkEq x y) fun h => do
+  let ctorHName := (←name) ++ `fromTagOf
+  setInlineAttribute ctorHName .alwaysInline
+  mkDecl ctorHName #[x, y, h] (←mkAppM ctorName #[y])
 
 /--
   Adds getters for each of the arguments to the original type, computing them from the
@@ -387,7 +447,7 @@ def mkComputedParams : M Unit := do
   for h : i in 0...fields.size do
     withLocalDecl `x .default (←type) fun x => do
 
-    let m ← mkMatch (←name) fields[i].type <|
+    let m ← mkMatch (←name) (fun _ => return fields[i].type) <|
       ←(←ctors).mapM fun c =>
         c.matchBody fun _ _ res => do
           let some arg := res.args[i]?
@@ -410,7 +470,7 @@ def mkOrdered : M Unit := do
   withLocalDecl `x .default (←type) fun x => do
   withLocalDecl `idx .default (←indexType) fun idx => do
 
-  let m ← mkMatch (←name) (mkSort 0) <|
+  let m ← mkMatch (←name) (fun _ => return mkSort 0) <|
     ←(←ctors).mapM fun c =>
       c.matchBody fun args _ _ => do
         conjTerms <| ←args.filterMapM fun (b, e) => do
@@ -430,7 +490,7 @@ def mkValidIn : M Unit := do
   withLocalDecl `map .default γ fun map => do
   withLocalDecl `x .default (←type) fun x => do
 
-  let m ← mkMatch (←name) (mkSort 0) <|
+  let m ← mkMatch (←name) (fun _ => return mkSort 0) <|
     ←(←ctors).mapM fun c => do
       c.matchBody fun args unused _ => do
         mkExistsFVars (unused.map (·.snd)) (usedOnly := true) <| ←
@@ -470,6 +530,8 @@ def addFlattenedInductive (info : InductiveVal) (flatName : Ident) (idx : Term) 
   mkTagInd
   mkToTag
   mkTagToString
+  mkTagFromString
+  mkFromTag
 
 syntax (name := Flatten) "flatten" ident term : attr
 
