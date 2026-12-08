@@ -1,6 +1,6 @@
 name = "valaig"
 version = "0.1.0"
-defaultTargets = ["valaigcert", "valaigmiloabcjf", "Valaig"]
+defaultTargets = ["valaigcert", "valaigmiloabcjf", "Valaig", "valtor"]
 
 [[lean_lib]]
 name = "Valaig"
@@ -12,3 +12,7 @@ root = "Tools.ValaigCert"
 [[lean_exe]]
 name = "valaigmiloabcjf"
 root = "Tools.ValaigMILOABCJF"
+
+[[lean_exe]]
+name = "valtor"
+root = "Tools.Valtor"

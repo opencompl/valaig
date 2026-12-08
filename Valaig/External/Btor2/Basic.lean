@@ -67,6 +67,16 @@ where
   | .bv n => s!"bv {n.width}"
   | .arr { idx, elem } => s!"array ({go idx}) -> ({go elem})"
 
+@[inline]
+def «Sort».asBV : «Sort» -> Option BVSort
+| .bv w => w
+| _ => none
+
+@[inline]
+def «Sort».asArr : «Sort» -> Option ArraySort
+| .arr a => a
+| _ => none
+
 structure Idx where
   ofIdx ::
     idx : Nat
@@ -88,6 +98,9 @@ grind_pattern lt_idx => a.idx, b.idx, a < b
 instance instBij : Data.Class.BijectionC Idx Nat where
   map := idx
   inv := ofIdx
+
+instance : ToString Idx where
+  toString idx := toString idx.idx
 
 end Idx
 
@@ -180,7 +193,7 @@ inductive Raw.Op : (sort : «Sort») -> Type where
 | write   (s : ArraySort) (arr : Op s) (idx : Op s.idx) (val : Op s.elem) : Op s
 
 -- Leaves
-| const   (n : BVSort) (val : n.Value) (tag : ConstTag) : Op n
+| const   (n : BVSort) (val : n.Value) (tag : ConstTag := .constd) : Op n
 | input   (s : «Sort») : Op s
 -- We encode state arguments with Idx directly as next does not have the same ordering
 -- requirement as other fields and Lean's nested inductive support prevents us having
@@ -239,8 +252,11 @@ private theorem ordered_nextKey_of_validIn {op : Op} {map : Data.ArrayMap Idx Op
 instance : Coe Op Tag where
   coe := tag
 
-instance : ToString Tag where
-  toString := Tag.toString
+def tagStr : Op -> String
+| .const _ _ .constd => "constd"
+| .const _ _ .consth => "consth"
+| .const _ _ .const => "const"
+| op => op.tag.toString
 
 end Btor2.Op
 
