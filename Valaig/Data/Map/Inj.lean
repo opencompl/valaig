@@ -110,7 +110,7 @@ instance [Set σ] : Set (InjMap α β σ) where
   set map key val h := ofRaw (set map.raw (injk.map key) (injv.map val))
 
 @[always_inline, simp, grind unfold]
-abbrev set [Insert σ] (map : InjMap α β σ) (key : α) (val : β) (h : key ∈ map) : InjMap α β σ :=
+abbrev set [Set σ] (map : InjMap α β σ) (key : α) (val : β) (h : key ∈ map := by grind) : InjMap α β σ :=
   Map.set map key val
 
 instance [Erase σ] : Erase (InjMap α β σ) where

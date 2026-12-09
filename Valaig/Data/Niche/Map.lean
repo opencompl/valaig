@@ -126,7 +126,7 @@ instance [s : Map.Set σ] : Map.Set (Map β σ) where
     grind [List.countP_congr]
 
 @[always_inline, simp, grind unfold]
-abbrev set [Insert σ] (map : Map β σ) (key : α) (val : β) (h : key ∈ map) : Map β σ :=
+abbrev set [Map.Set σ] (map : Map β σ) (key : α) (val : β) (h : key ∈ map := by grind) : Map β σ :=
   Set.set map key val
 
 end Valaig.Data.Niche.Map
