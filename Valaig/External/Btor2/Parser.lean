@@ -204,15 +204,47 @@ where
       return .arr { idx, elem }
     | _ => liftM (m := Parser) <| fail s!"Unrecognised sort {sort}"
 
-def parseOpBody (id : @& Nat) (sort : @& «Sort») (tag : @& String) : M Idx := do
+def parseOpBody (id : @& Nat) (sort : @& «Sort») (tag : @& String) : M (Option Idx) := do
   if let some tag := Op.Tag.fromString tag then
     return ←parseTag tag
 
   match tag with
   | "constd"  => let w ← bv; addOp (.const w (←parseDecConst w.width) .constd)
   | "consth"  => let ⟨w, n⟩ ← parseHexConst; addOp (.const w n .consth)
-  | "init"
-  | "next" => let s ← nid; let _ ← nid; return s
+  | "init" =>
+    let state ← nid
+    let init ← nid
+    let some (.state sort' old next) := (←get).btor[state]?
+      | failM s!"init at {id} does not reference a state element"
+
+    if old.isSome then
+      failM s!"init already defined for {id}"
+
+    if sort' ≠ sort then
+      failM s!"incorrect sort for init at {id}"
+
+    let some _ ← modifyGet fun s =>
+        let (btor, idx) := s.btor.set? state (.state sort init next)
+        (idx, { s with btor })
+      | failM s!"Argument validation failed for {id}"
+    return none
+  | "next" =>
+    let state ← nid
+    let next ← nid
+    let some (.state sort' init old) := (←get).btor[state]?
+      | failM s!"next at {id} does not reference a state element"
+
+    if old.isSome then
+      failM s!"next already defined for {id}"
+
+    if sort' ≠ sort then
+      failM s!"incorrect sort for next at {id}"
+
+    let some _ ← modifyGet fun s =>
+        let (btor, idx) := s.btor.set? state (.state sort' init next)
+        (idx, { s with btor })
+      | failM s!"Argument validation failed for {id}"
+    return none
   | _ => failM s!"Unrecognised op {tag} at {id}"
 
 where
@@ -338,8 +370,9 @@ def parseLineBody (id : Nat) (tag : String) : M Unit := do
   | "sort"       => parseSort id
   | _            =>
     let idx ← parseOpBody id (←sid) tag
-    if let some symb ← maybeSymbol then
-      modify fun s => { s with btor := s.btor.addSymbol idx symb }
+    if let some idx := idx then
+      if let some symb ← maybeSymbol then
+        modify fun s => { s with btor := s.btor.addSymbol idx symb }
 
 where
   parseOutput (f : (btor : Btor2) -> (idx : Idx) -> String -> idx ∈ btor -> Btor2) : M Unit := do

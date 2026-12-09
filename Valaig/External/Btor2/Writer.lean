@@ -8,7 +8,7 @@ structure State where
   idx : Nat := 1
   sorts : Std.HashMap «Sort» Nat := .emptyWithCapacity
   nodes : Data.ArrayNicheMap Idx Nat := .empty
-  states : Array Op := #[]
+  states : Std.HashMap Idx Op := .emptyWithCapacity
 deriving Repr
 
 variable {M : Type -> Type} [Monad M] [MonadLiftT IO M] [MonadStateOf State M] [MonadExcept String M]
@@ -78,7 +78,7 @@ info: "0011"
 #guard_msgs in
 #eval! binStr (0b11 : BitVec 4)
 
-def emitOpArgs (op : Op) : M Unit := do
+def emitOpArgs (idx : Idx) (op : Op) : M Unit := do
   match op with
   | .one _
   | .ones _
@@ -142,7 +142,7 @@ def emitOpArgs (op : Op) : M Unit := do
   | .slice out x l => nid x; nat (out.width + l - 1); nat l
 
   | .input _ => return
-  | .state _ _ _ => modify fun s => { s with states := s.states.push op }
+  | .state _ _ _ => modify fun s => { s with states := s.states.insert idx op }
 
   | .const _ v .constd => nat v.toNat
   | .const _ v .consth => IO.print s!" {hexStr v}"
@@ -166,7 +166,7 @@ def emitOp (idx : Idx) (op : Op) : M Unit := do
   let s ← emitSort op.sort
   let n ← inc
   IO.print s!"{n} {op.tagStr} {s}"
-  emitOpArgs op
+  emitOpArgs idx op
 
   if let some symb := (←read).symbols[idx]? then
     IO.print s!" {symb}"
@@ -181,15 +181,15 @@ def emitOps : M Unit := do
     Writer.emitOp idx op
 
 def emitStateParams : M Unit := do
-  for s in (←get).states do
+  for (idx, s) in (←get).states do
     if let .state sort init next := s then
       let sort ← emitSort sort
 
       if let some init := init.unpack then
-        IO.println s!"{←inc} init {sort} {←getNid init}"
+        IO.println s!"{←inc} init {sort} {←getNid idx} {←getNid init}"
 
       if let some next := next.unpack then
-        IO.println s!"{←inc} next {sort} {←getNid next}"
+        IO.println s!"{←inc} next {sort} {←getNid idx} {←getNid next}"
 
 def emitProps : M Unit := do
   (←read).constraints.forM (emitIdx "constraint")

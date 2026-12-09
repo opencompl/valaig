@@ -341,6 +341,16 @@ theorem validIn_iff_validIn_nodes {op : Op} :
   simp only [Op.validIn, getElem_eq_getElem_node, mem_iff_mem_nodes]
   rfl
 
+@[simp, grind .]
+theorem ordered_getElem {idx : Idx} (h : idx ∈ btor) :
+    (btor[idx]'h).ordered idx := by
+  grind
+
+@[simp, grind .]
+theorem validIn_getElem {idx : Idx} (h : idx ∈ btor) :
+    (btor[idx]'h).validIn btor := by
+  grind
+
 @[always_inline]
 def add (btor : Btor2) (op : Op) (valid : op.validIn btor := by grind) : Btor2 × Idx :=
   let idx := btor.nextIdx
@@ -354,7 +364,6 @@ def add (btor : Btor2) (op : Op) (valid : op.validIn btor := by grind) : Btor2 �
   }
   (btor, idx)
 
-@[always_inline]
 def add? (btor : Btor2) (op : Op) : Btor2 × Option Idx :=
   if h : op.validIn btor then
     btor.add op h |>.map id some
@@ -398,14 +407,13 @@ def set (btor : Btor2) (idx : Idx) (op : Op)
     hconstraints := by grind
   }
 
-@[simp, grind .]
-theorem ordered_getElem {idx : Idx} (h : idx ∈ btor) :
-    (btor[idx]'h).ordered idx := by
-  grind
-
-@[simp, grind .]
-theorem validIn_getElem {idx : Idx} (h : idx ∈ btor) :
-    (btor[idx]'h).validIn btor := by
-  grind
+def set? (btor : Btor2) (idx : Idx) (op : Op) : Btor2 × Option Unit :=
+  if _ : idx ∈ btor ∧ op.ordered idx ∧ op.validIn btor then
+    if _ : op.sort = btor[idx].sort then
+      (btor.set idx op, some ())
+    else
+      (btor, none)
+  else
+    (btor, none)
 
 end Valaig.Btor2

@@ -287,9 +287,9 @@ def matcher (type : Name) (dependent : Bool := false) : M Name := do
   let res ← Match.mkMatcher {
     matcherName
     matchType := mkForall `x .default (mkConst type) (mkConst ``Unit)
-    discrInfos  := #[if dependent then ⟨`h⟩ else {}]
+    discrInfos := #[if dependent then ⟨`h⟩ else {}]
     lhss
-    isSplitter  := none
+    isSplitter := none
   }
   res.addMatcher
 
