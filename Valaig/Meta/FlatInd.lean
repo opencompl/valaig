@@ -2,11 +2,15 @@ module
 
 public import Valaig.Data.Map.Basic
 public import Lean.Elab.Term
-public import Lean.Elab.Match
-public import Lean.Util.CollectLooseBVars
-public import Lean.Meta.Constructions
-public import Lean.Meta.Constructions.CtorIdx
-public import Lean.Meta.Constructions.CtorElim
+import Lean.Elab.Match
+import Lean.Util.CollectLooseBVars
+import Lean.Meta.Constructions
+import Lean.Meta.Constructions.CtorIdx
+import Lean.Meta.Constructions.CtorElim
+import Lean.Meta.Tactic.Simp.SimpTheorems
+import Lean.Meta.Tactic.Simp.Attr
+import Lean.Meta.Tactic.Grind.EMatchTheorem
+import Lean.Meta.Tactic.Grind.Attr
 
 namespace Veir.Meta.FlatInd
 
@@ -151,7 +155,9 @@ def tagName (ctor : Constructor) : M Name := do
   Instantiate fresh variables for each argument in the constructor, then call a callback with
   the array of used arguments, unused arguments and result type.
 -/
-def telescope {α : Type} (ctor : Constructor) (f : Array (Binder × Expr) -> Array (Binder × Expr) -> Instance -> M α) : M α :=
+def telescope {α : Type} (ctor : Constructor)
+    (f : Array (Binder × Expr) -> Array (Binder × Expr) -> Instance -> M α)
+    (implicit : Bool := false) : M α :=
   go
 
 where
@@ -160,7 +166,8 @@ where
     | none => f args unused (ctor.result.instantiateRev subst)
     | some b =>
       let b := b.instantiateRev subst
-      withLocalDecl b.name b.info b.type fun e =>
+      let info := if implicit then .implicit else b.info
+      withLocalDecl b.name info b.type fun e =>
         if b.used then
           go (args.push (b, e)) unused (subst.push e)
         else
@@ -288,16 +295,69 @@ def matcher (type : Name) (dependent : Bool := false) : M Name := do
 
   return matcherName
 
-def mkMatch (type : Name) (motive : Expr -> M Expr) (cases : Array Expr) : M Expr := do
-  withLocalDecl `x .default (mkConst type) fun x => do
+def mkDecl (name : Name) (fvars : Array Expr) (body : Expr) : M Unit := do
+  let value ← mkLambdaFVars fvars body
+  addAndCompile <| .defnDecl {
+    name
+    levelParams := []
+    type := ←inferType value
+    value
+    hints := .regular (getMaxHeight (←getEnv) value)
+    safety := .safe
+  }
+  enableRealizationsForConst name
+
+def mkTheorem (name : Name) (fvars : Array Expr) (type proof : Expr) : M Unit := do
+  let type ← mkForallFVars fvars type
+  let proof ← mkLambdaFVars fvars proof
+  addDecl <| .thmDecl {
+    name,
+    levelParams := []
+    type
+    value := proof
+  }
+
+def mkEqOrIff (lhs rhs : Expr) : M (Expr × Expr) := do
+  let proof ← mkEqRefl lhs
+  if !(←isProp lhs) then
+    return (←mkEq lhs rhs, proof)
+  return (mkIff lhs rhs, ←mkIffOfEq proof)
+
+def mkMatch (name type : Name) (matchVar motive : Expr) (fvars : Array Expr) (cases : Array Expr) : M Unit := do
   let m ← matcher type
+  let motive ← mkLambdaFVars #[matchVar] motive
+  let body ← mkAppM' (←mkAppM m #[motive, matchVar]) cases
+  mkDecl name (fvars.push matchVar) body
 
-  let motive ← mkLambdaFVars #[x] (←motive x)
-  let body ← mkAppM' (←mkAppM m #[motive, x]) cases
-  mkLambdaFVars #[x] body
+  let env ← getEnv
+  let some (.inductInfo info) := env.find? type
+    | throwError s!"Type {type} is not defined or not an inductive."
 
-def matchTelescope (type : Name) (motive : Expr -> M Expr)
-    (f : ConstructorVal -> Array Expr -> Expr -> M Expr) : M Expr := do
+  info.ctors.zipIdx.forM fun (ctor, i) => do
+    let some (.ctorInfo ctorInfo) := env.find? ctor
+      | throwError s!"Constructor {ctor} is not defined."
+
+    forallTelescope ctorInfo.type fun args _ => do
+      if ctorInfo.numFields = 0 then
+        return
+
+      let val ← mkAppM ctorInfo.name args
+      let lhs ← mkAppOptM name ((fvars.push val).map some)
+      let rhs := cases[i]!.beta args
+      let (eq, proof) ← mkEqOrIff lhs rhs
+      let name := ctorInfo.name.replacePrefix type name
+      mkTheorem name (fvars ++ args) eq proof
+
+      addSimpTheorem simpExtension name
+        (post := true)
+        (inv := false)
+        (attrKind := .global)
+        (prio := eval_prio default)
+
+      Grind.Extension.addEMatchAttr Grind.grindExt name .global (.eqLhs false) {}
+
+def mkMatchTelescope (name type : Name) (matchVar motive : Expr) (fvars : Array Expr)
+    (f : ConstructorVal -> Array Expr -> Expr -> M Expr) : M Unit := do
   let env ← getEnv
   let some (.inductInfo info) := env.find? type
     | throwError s!"Type {type} is not defined or not an inductive."
@@ -313,18 +373,7 @@ def matchTelescope (type : Name) (motive : Expr -> M Expr)
         return mkLambda `_ .default (mkConst ``Unit) res
       mkLambdaFVars args res
 
-  mkMatch type motive cases
-
-def mkDecl (name : Name) (fvars : Array Expr) (body : Expr) : M Unit := do
-  let value ← mkLambdaFVars fvars body
-  addAndCompile <| .defnDecl {
-    name
-    levelParams := []
-    type := ←inferType value
-    value
-    hints := .regular (getMaxHeight (←getEnv) value)
-    safety := .safe
-  }
+  mkMatch name type matchVar motive fvars cases
 
 /--
   Adds the main flattened type with matching constructors.
@@ -349,25 +398,22 @@ def mkTagInd : M Unit := do
 -/
 def mkToTag : M Unit := do
   withLocalDecl `x .default (←type) fun x => do
-
-  let m ← matchTelescope (←name) (fun _ => tagType) <| fun c _ _ =>
+  let fn := (←name) ++ `tag
+  mkMatchTelescope fn (←name) x (←tagType) #[] <| fun c _ _ =>
     return mkConst (c.name.replacePrefix (←name) (←tagName))
-
-  mkDecl ((←name) ++ `tag) #[x] (←mkAppM' m #[x])
 
 /--
   Convert the tag type to the equivalent string.
 -/
 def mkTagToString : M Unit := do
   withLocalDecl `tag .default (←tagType) fun tag => do
+  let fn := (←tagName) ++ `toString
 
-  let m ← matchTelescope (←tagName) (fun _ => return mkConst ``String) <|
+  mkMatchTelescope fn (←tagName) tag (mkConst ``String) #[] <|
     fun c _ _ => do
       let (.str _ name) := c.name
         | throwError s!"Unexpected anonymous name in {c.name}"
       return mkStrLit name
-
-  mkDecl ((←tagName) ++ `toString) #[tag] (←mkAppM' m #[tag])
 
 /--
   Convert a string to the equivalent tag, if there is one, otherwise none.
@@ -413,23 +459,20 @@ def mkTagFromString : M Unit := do
 -/
 def mkFromTag : M Unit := do
   withLocalDecl `tag .default (←tagType) fun tag => do
-  let m ← matchTelescope (←tagName) (fun _ => return mkSort 1) <|
+
+  let typeName := (←name) ++ `fromTag.Type
+  mkMatchTelescope typeName (←tagName) tag (mkSort 1) #[] <|
     fun c _ _ => do
       let name := c.name.replacePrefix (←tagName) (←name)
       inferType (mkConst name)
-
-  let typeName := (←name) ++ `fromTag.Type
-  mkDecl typeName #[tag] (←mkAppM' m #[tag])
   setReducibleAttribute typeName
-
-  let m ← matchTelescope (←tagName) (fun x => mkAppM typeName #[x]) <|
-    fun c _ _ => do
-      let name := c.name.replacePrefix (←tagName) (←name)
-      mkAppM name #[]
 
   let ctorName := (←name) ++ `fromTag
   setInlineAttribute ctorName .alwaysInline
-  mkDecl ctorName #[tag] (←mkAppM' m #[tag])
+  mkMatchTelescope ctorName (←tagName) tag (←mkAppM typeName #[tag]) #[] <|
+    fun c _ _ => do
+      let name := c.name.replacePrefix (←tagName) (←name)
+      mkAppM name #[]
 
   withLocalDecl `x .implicit (←tagType) fun x => do
   withLocalDecl `y .implicit (←tagType) fun y => do
@@ -447,14 +490,13 @@ def mkComputedParams : M Unit := do
   for h : i in 0...fields.size do
     withLocalDecl `x .default (←type) fun x => do
 
-    let m ← mkMatch (←name) (fun _ => return fields[i].type) <|
+    let fn := ←fieldName i
+    mkMatch fn (←name) x fields[i].type #[] <|
       ←(←ctors).mapM fun c =>
         c.matchBody fun _ _ res => do
           let some arg := res.args[i]?
             | throwError "Incorrect number of arguments in constructor result"
           return arg
-
-    mkDecl (←fieldName i) #[x] (←mkAppM' m #[x])
 
 def conjTerms (terms : Array Expr) : M Expr :=
   if _ : terms.size = 0 then
@@ -470,15 +512,14 @@ def mkOrdered : M Unit := do
   withLocalDecl `x .default (←type) fun x => do
   withLocalDecl `idx .default (←indexType) fun idx => do
 
-  let m ← mkMatch (←name) (fun _ => return mkSort 0) <|
+  let fn := (←name) ++ `ordered
+  mkMatch fn (←name) x (mkSort 0) #[idx] <|
     ←(←ctors).mapM fun c =>
       c.matchBody fun args _ _ => do
         conjTerms <| ←args.filterMapM fun (b, e) => do
           if !b.isInst then
             return none
           mkLt e idx
-
-  mkDecl ((←name) ++ `ordered) #[x, idx] (←mkAppM' m #[x])
 
 /--
   Adds predicate to flattened type that requires computed parameters to be consistent with the
@@ -489,8 +530,9 @@ def mkValidIn : M Unit := do
   withLocalDecl `instMap .instImplicit (←mkAppM ``Valaig.Data.Map #[(←indexType), (←type), γ]) fun instMap => do
   withLocalDecl `map .default γ fun map => do
   withLocalDecl `x .default (←type) fun x => do
+  let fn := (←name) ++ `validIn
 
-  let m ← mkMatch (←name) (fun _ => return mkSort 0) <|
+  mkMatch fn (←name) x (mkSort 0) #[γ, instMap, map] <|
     ←(←ctors).mapM fun c => do
       c.matchBody fun args unused _ => do
         mkExistsFVars (unused.map (·.snd)) (usedOnly := true) <| ←
@@ -506,8 +548,6 @@ def mkValidIn : M Unit := do
                   let stored ← mkAppM (←fieldName i) #[val]
                   mkEq stored computed
               return equalities
-
-  mkDecl ((←name) ++ `validIn) #[γ, instMap, map, x] (←mkAppM' m #[x])
 
 def addFlattenedInductive (info : InductiveVal) (flatName : Ident) (idx : Term) : AttrM Unit := do
   MetaM.run' <| Elab.Term.TermElabM.run' <| do

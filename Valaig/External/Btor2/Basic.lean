@@ -5,6 +5,7 @@ public meta import Valaig.Meta.FlatInd
 public import Valaig.Data.Map.Array
 public import Valaig.Data.Class.DecidableExists
 public import Std.Data.HashMap
+import Valaig.ForLean.Prelude
 
 public section
 namespace Valaig.Btor2
@@ -101,6 +102,15 @@ instance instBij : Data.Class.BijectionC Idx Nat where
 
 instance : ToString Idx where
   toString idx := toString idx.idx
+
+instance : WellFoundedRelation Idx where
+  rel := (· < ·)
+  wf := by
+    constructor
+    have {idx : Idx} : Acc (· < ·) idx := by
+      induction h : idx.idx generalizing idx
+      <;> grind [Acc, lt_idx]
+    apply this
 
 end Idx
 
@@ -205,10 +215,9 @@ namespace Op
 deriving instance DecidableEq, Hashable, Repr, Inhabited for Op
 
 instance : DecidableRel ordered :=
-  fun op idx => by
+  fun idx op => by
     unfold Op.ordered
-    cases op
-    <;> infer_instance
+    cases op <;> infer_instance
 
 section ext
 variable {γ : Type} [Map Idx Op γ]
@@ -219,18 +228,19 @@ instance {a : «Sort»} : Matcher (a = .bv ·) (match a with | .bv bv => bv | _ 
 @[specialize]
 instance [Map.DecidableMem γ] {op : @& Op} {map : @& γ} : Decidable (op.validIn map) := by
   unfold validIn
-  cases op
-  <;> infer_instance
+  cases op <;> infer_instance
 
 private theorem validIn_mono {op : Op} {old new : γ}
       (mono : old ≤ new) (h : op.validIn old) :
     op.validIn new := by
-  revert h
-  unfold validIn
-  cases op
-  <;> grind
+  grind [Op, Map.Mono.getElem_mono mono, Map.Mono.getElem_mono mono]
 
 grind_pattern validIn_mono => op.validIn old, old ≤ new
+
+private theorem validIn_of_sorts_eq (a : γ) {b : γ} {op : Op} (hmem : ∀ idx, idx ∈ a → idx ∈ b)
+      (hsort : ∀ (idx : Idx) h, (a[idx]'h).sort = b[idx].sort) (hvalid : op.validIn a) :
+    op.validIn b := by
+  grind [Op]
 
 end ext
 
@@ -244,10 +254,7 @@ private theorem idx_lt_nextKey_iff_mem {idx : Idx} {map : Data.ArrayMap Idx Op} 
 private theorem ordered_nextKey_of_validIn {op : Op} {map : Data.ArrayMap Idx Op}
      (h : op.validIn map) :
     op.ordered map.nextKey := by
-  revert h
-  unfold ordered validIn
-  cases op
-  <;> grind
+  grind [Op]
 
 instance : Coe Op Tag where
   coe := tag
@@ -275,7 +282,8 @@ structure Btor2 where
 
 namespace Btor2
 open Data (Map)
-attribute [local grind .] wf houtputs hbads hconstraints
+attribute [local grind .] houtputs hbads hconstraints
+attribute [local grind! .] wf
 
 def empty : Btor2 where
   nodes := .empty
@@ -299,12 +307,15 @@ def nextIdx (btor : Btor2) : Idx :=
   btor.nodes.nextKey
 
 @[always_inline]
-instance : Map Idx Op Btor2 :=
-  .mapState (·.nodes)
+instance instMap : Map Idx Op Btor2 :=
+  inst
+where
+  @[always_inline]
+  inst := .mapState (·.nodes)
 
 @[inline]
 instance : Map.DecidableMem Btor2 := by
-  simp only [Map.DecidableMem, Map.mem]
+  simp +instances only [Map.DecidableMem, instMap, instMap.inst]
   infer_instance
 
 @[local grind =]
@@ -327,8 +338,8 @@ variable {btor : Btor2}
 @[local grind =, local grind =_]
 theorem validIn_iff_validIn_nodes {op : Op} :
     op.validIn btor ↔ op.validIn btor.nodes := by
-  unfold Op.validIn
-  <;> simp +instances only [instMapIdxOp, Map.getElem_mapState, Map.mem_mapState]
+  simp only [Op.validIn, getElem_eq_getElem_node, mem_iff_mem_nodes]
+  rfl
 
 @[always_inline]
 def add (btor : Btor2) (op : Op) (valid : op.validIn btor := by grind) : Btor2 × Idx :=
@@ -373,5 +384,28 @@ def addConstraint (btor : Btor2) (idx : Idx) (name : String) (mem : idx ∈ btor
 
 def addSymbol (btor : Btor2) (idx : Idx) (symb : String) : Btor2 :=
   { btor with symbols := btor.symbols.insert idx symb }
+
+def set (btor : Btor2) (idx : Idx) (op : Op)
+    (idxValid : idx ∈ btor := by grind)
+    (opOrdered : op.ordered idx := by grind)
+    (opValid : op.validIn btor := by grind)
+    (sort : op.sort = btor[idx].sort := by grind) : Btor2 :=
+  { btor with
+    nodes := btor.nodes.set idx op
+    wf i h := by grind [Op.validIn_of_sorts_eq btor.nodes]
+    houtputs := by grind
+    hbads := by grind
+    hconstraints := by grind
+  }
+
+@[simp, grind .]
+theorem ordered_getElem {idx : Idx} (h : idx ∈ btor) :
+    (btor[idx]'h).ordered idx := by
+  grind
+
+@[simp, grind .]
+theorem validIn_getElem {idx : Idx} (h : idx ∈ btor) :
+    (btor[idx]'h).validIn btor := by
+  grind
 
 end Valaig.Btor2
